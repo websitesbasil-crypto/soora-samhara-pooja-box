@@ -163,7 +163,7 @@ export const BookCartDrawer = () => {
             }
             clear();
             setIsOpen(false);
-            navigate(`/payment-result?order=${encodeURIComponent(orderData.orderNumber)}&status=success`);
+            navigate(`/payment-result?orderNumber=${encodeURIComponent(orderData.orderNumber)}&status=success&category=books`);
           } catch (vErr) {
             setError(vErr.message || 'Payment verification failed.');
             setSubmitting(false);

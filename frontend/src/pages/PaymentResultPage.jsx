@@ -6,7 +6,8 @@ import { Button } from '../components/atoms/Button';
 
 export const PaymentResultPage = () => {
   const [searchParams] = useSearchParams();
-  const orderNumber = searchParams.get('orderNumber');
+  const orderNumber = searchParams.get('orderNumber') || searchParams.get('order');
+  const categoryParam = searchParams.get('category');
   const status = searchParams.get('status') || 'success';
   const errorMessage = searchParams.get('error');
 
@@ -27,6 +28,7 @@ export const PaymentResultPage = () => {
   }, [orderNumber]);
 
   const isSuccess = status === 'success';
+  const isBooks = orderDetails?.category === 'books' || categoryParam === 'books';
 
   return (
     <div className="band" style={{ minHeight: '70vh', display: 'flex', alignItems: 'center' }}>
@@ -46,12 +48,25 @@ export const PaymentResultPage = () => {
                 <CheckCircle2 size={48} />
               </div>
               <p className="eyebrow" style={{ color: 'var(--gold)' }}>Payment Confirmed</p>
-              <h1 style={{ fontFamily: 'var(--font-display)', color: 'var(--head)', fontSize: '2rem', marginTop: 8 }}>
-                Om Namo Venkatesaya
-              </h1>
-              <p className="lede" style={{ margin: '14px auto 24px', maxWidth: 480 }}>
-                Thank you for reserving the sacred <strong>Maha Sudarshana Yaagam 2026</strong>. Your transaction has been verified.
-              </p>
+              {isBooks ? (
+                <>
+                  <h1 style={{ fontFamily: 'var(--font-display)', color: 'var(--head)', fontSize: '1.75rem', lineHeight: 1.3, marginTop: 8 }}>
+                    Thank you for ordering 1000 Namangal 1000 Kathaigal from Sri Sankara TV.
+                  </h1>
+                  <p className="lede" style={{ margin: '14px auto 24px', maxWidth: 520 }}>
+                    Your order has been successfully registered with Sri Sankara TV. Thank you for your support and for being a part of this initiative.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h1 style={{ fontFamily: 'var(--font-display)', color: 'var(--head)', fontSize: '2rem', marginTop: 8 }}>
+                    Om Namo Venkatesaya
+                  </h1>
+                  <p className="lede" style={{ margin: '14px auto 24px', maxWidth: 480 }}>
+                    Thank you for reserving the sacred <strong>Maha Sudarshana Yaagam 2026</strong>. Your transaction has been verified.
+                  </p>
+                </>
+              )}
 
               {orderDetails && (
                 <div
@@ -75,7 +90,7 @@ export const PaymentResultPage = () => {
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 10, marginBottom: 10 }}>
                     <span style={{ color: 'var(--muted)' }}>Quantity:</span>
-                    <strong>{orderDetails.quantity} box(es)</strong>
+                    <strong>{orderDetails.quantity} {isBooks ? 'item(s)' : 'box(es)'}</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 10, marginBottom: 10 }}>
                     <span style={{ color: 'var(--muted)' }}>Amount Paid:</span>
@@ -88,19 +103,21 @@ export const PaymentResultPage = () => {
                 </div>
               )}
 
-              <p style={{ fontSize: '0.92rem', color: 'var(--muted)', marginBottom: 28 }}>
-                The pooja box will be sanctified at the grand Maha Sudarshana Yaagam at Tirupathi on 20 December 2026, and will be dispatched to your address along with the official Sri Sankara TV certificate.
-              </p>
+              {!isBooks && (
+                <p style={{ fontSize: '0.92rem', color: 'var(--muted)', marginBottom: 28 }}>
+                  The pooja box will be sanctified at the grand Maha Sudarshana Yaagam at Tirupathi on 20 December 2026, and will be dispatched to your address along with the official Sri Sankara TV certificate.
+                </p>
+              )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center', marginTop: isBooks ? 24 : 0 }}>
                 <Button onClick={() => window.print()} variant="alt">
                   <Printer size={16} style={{ marginRight: 6 }} /> Print / Save Receipt
                 </Button>
                 <Link to="/profile" className="btn alt">
                   View in My Profile
                 </Link>
-                <Link to="/" className="btn">
-                  Back to Homepage <ArrowRight size={16} style={{ marginLeft: 6 }} />
+                <Link to={isBooks ? '/books' : '/'} className="btn">
+                  {isBooks ? 'Back to Books' : 'Back to Homepage'} <ArrowRight size={16} style={{ marginLeft: 6 }} />
                 </Link>
               </div>
             </>
