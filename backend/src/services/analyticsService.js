@@ -1,59 +1,92 @@
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import { PAYMENT_STATUS, ORDER_STATUS } from '../config/constants.js';
+import { buildCategoryQuery } from '../utils/categoryFilter.js';
 
 class AnalyticsService {
-  async getDashboardSummary() {
+  async getDashboardSummary(categoryRaw) {
+    const categoryQuery = buildCategoryQuery(categoryRaw);
+
     // 1. Total order metrics - strictly confirmed paid orders
     const totalOrders = await Order.countDocuments({
-      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, 'REFUNDED'] }
+      ...categoryQuery,
+      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.REFUNDED] }
     });
     
     // 2. Strict revenue aggregation: ONLY orders with paymentStatus === PAID or CAPTURED
-    const verifiedOrders = await Order.find({
-      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED] }
-    }).select('totalAmountInPaise quantity');
+    const revenueAgg = await Order.aggregate([
+      {
+        $match: {
+          ...categoryQuery,
+          paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED] }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalVerifiedRevenueInPaise: { $sum: '$totalAmountInPaise' },
+          totalBoxesSold: { $sum: '$quantity' }
+        }
+      }
+    ]);
 
-    const totalVerifiedRevenueInPaise = verifiedOrders.reduce(
-      (sum, ord) => sum + (ord.totalAmountInPaise || 0), 
-      0
-    );
-    const totalBoxesSold = verifiedOrders.reduce(
-      (sum, ord) => sum + (ord.quantity || 0), 
-      0
-    );
+    const totalVerifiedRevenueInPaise = revenueAgg[0]?.totalVerifiedRevenueInPaise || 0;
+    const totalBoxesSold = revenueAgg[0]?.totalBoxesSold || 0;
 
     // 3. Payment counts
     const successfulPayments = await Payment.countDocuments({
+      ...categoryQuery,
       status: { $in: [PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.PAID] }
     });
     const pendingPayments = await Payment.countDocuments({
+      ...categoryQuery,
       status: PAYMENT_STATUS.PENDING
     });
     const failedPayments = await Payment.countDocuments({
+      ...categoryQuery,
       status: PAYMENT_STATUS.FAILED
     });
 
     // 4. Refund statistics
-    const refundedOrders = await Order.find({ 'refund.isRefunded': true }).select('refund');
-    const totalRefundedInPaise = refundedOrders.reduce(
-      (sum, ord) => sum + (ord.refund.amountInPaise || 0),
-      0
-    );
+    const refundAgg = await Order.aggregate([
+      {
+        $match: {
+          ...categoryQuery,
+          'refund.isRefunded': true
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalRefundedInPaise: { $sum: { $ifNull: ['$refund.amountInPaise', 0] } }
+        }
+      }
+    ]);
+    const totalRefundedInPaise = refundAgg[0]?.totalRefundedInPaise || 0;
 
     // 5. Order status breakdown
+    const statusAgg = await Order.aggregate([
+      { $match: { ...categoryQuery } },
+      { $group: { _id: '$orderStatus', count: { $sum: 1 } } }
+    ]);
     const statusCounts = {};
     for (const status of Object.values(ORDER_STATUS)) {
-      statusCounts[status] = await Order.countDocuments({ orderStatus: status });
+      statusCounts[status] = 0;
+    }
+    for (const row of statusAgg) {
+      if (row._id && statusCounts[row._id] !== undefined) {
+        statusCounts[row._id] = row.count;
+      }
     }
 
     // 6. Recent 10 verified paid orders
     const recentOrders = await Order.find({
-      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, 'REFUNDED'] }
+      ...categoryQuery,
+      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.REFUNDED] }
     })
       .sort({ createdAt: -1 })
       .limit(10)
-      .select('orderNumber customer.name customer.phone quantity totalAmountInPaise paymentStatus orderStatus createdAt');
+      .select('orderNumber category productName items customer.name customer.phone quantity totalAmountInPaise paymentStatus orderStatus createdAt');
 
     // 7. Daily revenue for the last 14 days
     const fourteenDaysAgo = new Date();
@@ -62,13 +95,14 @@ class AnalyticsService {
     const dailyTrends = await Order.aggregate([
       {
         $match: {
+          ...categoryQuery,
           paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED] },
           createdAt: { $gte: fourteenDaysAgo }
         }
       },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
           totalRevenue: { $sum: '$totalAmountInPaise' },
           boxesCount: { $sum: '$quantity' },
           orderCount: { $sum: 1 }
@@ -78,6 +112,7 @@ class AnalyticsService {
     ]);
 
     return {
+      category: categoryQuery.category || 'all',
       summary: {
         totalOrders,
         totalBoxesSold,
@@ -93,6 +128,8 @@ class AnalyticsService {
       recentOrders: recentOrders.map(o => ({
         id: o._id,
         orderNumber: o.orderNumber,
+        category: o.category || 'yaagam',
+        productName: o.productName,
         customerName: o.customer?.name,
         customerPhone: o.customer?.phone,
         quantity: o.quantity,

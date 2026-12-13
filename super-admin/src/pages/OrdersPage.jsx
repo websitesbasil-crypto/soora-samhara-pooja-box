@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import Badge from '../components/atoms/Badge';
 import Button from '../components/atoms/Button';
 import Modal from '../components/molecules/Modal';
+import ExportOrdersModal from '../components/molecules/ExportOrdersModal';
 import {
   Search,
   Download,
@@ -27,6 +29,7 @@ import {
 } from 'lucide-react';
 
 export const OrdersPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [stats, setStats] = useState({
@@ -38,18 +41,23 @@ export const OrdersPage = () => {
   });
   const [search, setSearch] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Modals
   const [selectedOrderForDetails, setSelectedOrderForDetails] = useState(null);
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
   // Manual Booking Creation Modal State
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [allProducts, setAllProducts] = useState([]);
   const [manualForm, setManualForm] = useState({
+    category: 'yaagam',
+    productId: '',
     customerName: '',
     customerPhone: '',
     customerEmail: '',
@@ -72,7 +80,70 @@ export const OrdersPage = () => {
   const [isCreatingManual, setIsCreatingManual] = useState(false);
   const [manualError, setManualError] = useState('');
 
+  useEffect(() => {
+    if (!isManualModalOpen) return;
+    adminService.getProducts('all')
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setAllProducts(list);
+        const preferredCat = activeCategory !== 'all' ? activeCategory : manualForm.category || 'yaagam';
+        const match = list.find((p) => p.category === preferredCat && p.isActive) || list.find((p) => p.category === preferredCat) || list[0];
+        if (match) {
+          const qty = Math.max(1, parseInt(manualForm.quantity, 10) || 1);
+          const total = ((match.priceInPaise || 0) + (match.category === 'books' ? (match.deliveryChargeInPaise || 0) : 0)) * qty / 100;
+          setManualForm((prev) => ({
+            ...prev,
+            category: match.category || preferredCat,
+            productId: match._id,
+            amountInRupees: total > 0 ? total : prev.amountInRupees
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [isManualModalOpen]);
+
+  const recalcManualAmount = (productId, qtyVal, list = allProducts) => {
+    const prod = list.find((p) => p._id === productId);
+    if (!prod) return null;
+    const qty = Math.max(1, parseInt(qtyVal, 10) || 1);
+    const unitTotal = (prod.priceInPaise || 0) + (prod.category === 'books' ? (prod.deliveryChargeInPaise || 0) : 0);
+    return (unitTotal * qty) / 100;
+  };
+
+  const handleManualCategoryChange = (nextCategory) => {
+    const firstMatch = allProducts.find((p) => p.category === nextCategory && p.isActive) || allProducts.find((p) => p.category === nextCategory);
+    const nextProdId = firstMatch?._id || '';
+    const nextAmt = firstMatch ? recalcManualAmount(nextProdId, manualForm.quantity) : manualForm.amountInRupees;
+    setManualForm((prev) => ({
+      ...prev,
+      category: nextCategory,
+      productId: nextProdId,
+      amountInRupees: nextAmt ?? prev.amountInRupees
+    }));
+    setManualError('');
+  };
+
+  const handleManualProductChange = (nextProductId) => {
+    const nextAmt = recalcManualAmount(nextProductId, manualForm.quantity);
+    setManualForm((prev) => ({
+      ...prev,
+      productId: nextProductId,
+      amountInRupees: nextAmt ?? prev.amountInRupees
+    }));
+    setManualError('');
+  };
+
   const handleManualFormChange = (field, value) => {
+    if (field === 'quantity' && manualForm.productId) {
+      const nextAmt = recalcManualAmount(manualForm.productId, value);
+      setManualForm((prev) => ({
+        ...prev,
+        quantity: value,
+        ...(nextAmt !== null ? { amountInRupees: nextAmt } : {})
+      }));
+      setManualError('');
+      return;
+    }
     setManualForm((prev) => ({ ...prev, [field]: value }));
     setManualError('');
   };
@@ -158,7 +229,9 @@ export const OrdersPage = () => {
         limit: 15,
         search,
         orderStatus,
-        paymentStatus
+        startDate,
+        endDate,
+        category: activeCategory
       });
       if (res.success && res.data) {
         setOrders(res.data.orders);
@@ -176,26 +249,15 @@ export const OrdersPage = () => {
 
   useEffect(() => {
     fetchOrders(1);
-  }, [orderStatus, paymentStatus]);
+  }, [orderStatus, startDate, endDate, activeCategory]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchOrders(1);
   };
 
-  const handleExportCSV = async () => {
-    try {
-      const blob = await adminService.exportOrdersCSV();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `sri_sankara_orders_${Date.now()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch (err) {
-      alert('Failed to export CSV: ' + err.message);
-    }
+  const handleExportCSV = () => {
+    setIsExportModalOpen(true);
   };
 
   const handleDeleteOrder = async () => {
@@ -242,8 +304,13 @@ export const OrdersPage = () => {
       {/* Page Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', margin: 0 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
             Order Management
+            {isFiltered && (
+              <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+                {categoryLabel}
+              </span>
+            )}
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
             Review, track, manage, and delete devotee pooja box reservations with real-time database details.
@@ -348,17 +415,49 @@ export const OrdersPage = () => {
             <option value="CANCELLED">Cancelled</option>
           </select>
 
-          <select
-            value={paymentStatus}
-            onChange={(e) => setPaymentStatus(e.target.value)}
-            className="admin-select"
-          >
-            <option value="">All Payment Statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="PAID">Paid / Captured</option>
-            <option value="FAILED">Failed</option>
-            <option value="REFUNDED">Refunded</option>
-          </select>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <label htmlFor="orders-from-date" style={{ fontSize: '0.78rem', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap' }}>
+              From
+            </label>
+            <input
+              id="orders-from-date"
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="admin-input"
+              style={{ padding: '7px 10px' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <label htmlFor="orders-to-date" style={{ fontSize: '0.78rem', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap' }}>
+              To
+            </label>
+            <input
+              id="orders-to-date"
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="admin-input"
+              style={{ padding: '7px 10px' }}
+            />
+          </div>
+
+          {(startDate || endDate) && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+              }}
+              style={{ padding: '7px 12px', fontSize: '0.82rem' }}
+            >
+              Clear Dates
+            </Button>
+          )}
 
           <Button type="submit" variant="secondary">Search</Button>
         </form>
@@ -755,28 +854,88 @@ export const OrdersPage = () => {
           title="Manual Booking Creation"
           maxWidth={720}
         >
-          <form onSubmit={handleCreateManualBooking}>
-            <p style={{ color: '#64748B', fontSize: '0.88rem', margin: '-8px 0 16px', lineHeight: 1.4 }}>
-              Register a customer order manually. This creates the devotee's account, records the ₹2,500 payment, and makes the booking visible under <strong>"MY POOJA BOX BOOKING"</strong> on the website.
-            </p>
+          <form onSubmit={handleCreateManualBooking} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 6 }}>
+              <p style={{ color: '#64748B', fontSize: '0.88rem', margin: '0 0 14px', lineHeight: 1.4 }}>
+                Register a customer order manually for <strong>Yaagam</strong> or <strong>Books</strong>. If an email is provided, an order confirmation email is sent automatically.
+              </p>
 
-            {manualError && (
-              <div
-                style={{
-                  background: '#FEF2F2',
-                  border: '1px solid #FCA5A5',
-                  color: '#991B1B',
-                  padding: '10px 14px',
-                  borderRadius: 6,
-                  fontSize: '0.85rem',
-                  marginBottom: 16
-                }}
-              >
-                {manualError}
+              {/* SECTION 0: CATEGORY & PRODUCT SELECTION */}
+              <div style={{ background: '#FDF2F4', border: '1px solid #FBCFE8', borderRadius: 8, padding: '12px 16px', marginBottom: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#4A0F1B', marginBottom: 4 }}>
+                      Order Category *
+                    </label>
+                    <select
+                      value={manualForm.category}
+                      onChange={(e) => handleManualCategoryChange(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        border: '1px solid #CBD5E1',
+                        borderRadius: 4,
+                        fontSize: '0.9rem',
+                        background: '#fff',
+                        fontWeight: 600
+                      }}
+                    >
+                      <option value="yaagam">Yaagam</option>
+                      <option value="books">Books</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#4A0F1B', marginBottom: 4 }}>
+                      Select Product / Book *
+                    </label>
+                    <select
+                      value={manualForm.productId}
+                      onChange={(e) => handleManualProductChange(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        border: '1px solid #CBD5E1',
+                        borderRadius: 4,
+                        fontSize: '0.9rem',
+                        background: '#fff'
+                      }}
+                    >
+                      {allProducts.filter((p) => p.category === manualForm.category).length === 0 ? (
+                        <option value="">No products in this category yet</option>
+                      ) : (
+                        allProducts
+                          .filter((p) => p.category === manualForm.category)
+                          .map((p) => (
+                            <option key={p._id} value={p._id}>
+                              {p.name} — ₹{((p.priceInPaise || 0) / 100).toLocaleString('en-IN')}
+                              {p.category === 'books' && (p.deliveryChargeInPaise || 0) > 0
+                                ? ` (+ ₹${p.deliveryChargeInPaise / 100} delivery)`
+                                : ''}
+                            </option>
+                          ))
+                      )}
+                    </select>
+                  </div>
+                </div>
               </div>
-            )}
 
-            <div style={{ maxHeight: '68vh', overflowY: 'auto', paddingRight: 6 }}>
+              {manualError && (
+                <div
+                  style={{
+                    background: '#FEF2F2',
+                    border: '1px solid #FCA5A5',
+                    color: '#991B1B',
+                    padding: '10px 14px',
+                    borderRadius: 6,
+                    fontSize: '0.85rem',
+                    marginBottom: 16
+                  }}
+                >
+                  {manualError}
+                </div>
+              )}
+
               {/* SECTION 1: DEVOTEE & ACCOUNT CREDENTIALS */}
               <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '14px 16px', marginBottom: 16 }}>
                 <h4 style={{ margin: '0 0 12px', fontSize: '0.95rem', color: '#1E293B', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -956,7 +1115,8 @@ export const OrdersPage = () => {
                 </div>
               </div>
 
-              {/* SECTION 3: SANKALPAM & ARCHANA DETAILS */}
+              {/* SECTION 3: SANKALPAM & ARCHANA DETAILS (Yaagam only) */}
+              {manualForm.category === 'yaagam' && (
               <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 8, padding: '14px 16px', marginBottom: 16 }}>
                 <h4 style={{ margin: '0 0 6px', fontSize: '0.95rem', color: '#92400E', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Sparkles size={16} color="#D97706" /> Sankalpam & Archana Details (ஸங்கல்பம் & அர்ச்சனை)
@@ -1002,6 +1162,7 @@ export const OrdersPage = () => {
                   </div>
                 ))}
               </div>
+              )}
 
               {/* SECTION 4: PAYMENT & PRICING */}
               <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '14px 16px', marginBottom: 16 }}>
@@ -1012,7 +1173,7 @@ export const OrdersPage = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                      Number of Boxes (Quantity)
+                      {manualForm.category === 'books' ? 'Quantity (Books / Sets)' : 'Number of Boxes (Quantity)'}
                     </label>
                     <input
                       type="number"
@@ -1100,7 +1261,7 @@ export const OrdersPage = () => {
             </div>
 
             {/* MODAL ACTION BUTTONS */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 16, borderTop: '1px solid #E2E8F0', paddingTop: 14 }}>
+            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12, borderTop: '1px solid #E2E8F0', paddingTop: 14, background: '#fff' }}>
               <Button
                 variant="secondary"
                 disabled={isCreatingManual}
@@ -1134,6 +1295,14 @@ export const OrdersPage = () => {
           </form>
         </Modal>
       )}
+
+      <ExportOrdersModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        defaultCategory={activeCategory}
+        defaultStartDate={startDate}
+        defaultEndDate={endDate}
+      />
     </div>
   );
 };

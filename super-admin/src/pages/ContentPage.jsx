@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import Button from '../components/atoms/Button';
 import FormField from '../components/molecules/FormField';
 import { Save, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 
 export const ContentPage = () => {
+  const { activeCategory } = useCategoryFilter();
   const [content, setContent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -13,7 +15,7 @@ export const ContentPage = () => {
   const fetchContent = async () => {
     try {
       setLoading(true);
-      const res = await adminService.getContent();
+      const res = await adminService.getContent(activeCategory);
       if (res.success && res.data) {
         setContent(res.data);
       }
@@ -26,7 +28,7 @@ export const ContentPage = () => {
 
   useEffect(() => {
     fetchContent();
-  }, []);
+  }, [activeCategory]);
 
   const handleSave = async (e) => {
     e.preventDefault();

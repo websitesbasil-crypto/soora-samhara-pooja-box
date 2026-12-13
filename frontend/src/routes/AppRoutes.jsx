@@ -6,6 +6,7 @@ import { AdminAuthProvider, useAdminAuth } from '../context/AdminAuthContext';
 
 // Public Pages
 import HomePage from '../pages/HomePage';
+import BooksPage from '../pages/BooksPage';
 import PaymentResultPage from '../pages/PaymentResultPage';
 import OrderStatusPage from '../pages/OrderStatusPage';
 import ProfilePage from '../pages/ProfilePage';
@@ -50,6 +51,14 @@ export const AppRoutes = () => {
         element={
           <PublicLayout>
             <HomePage />
+          </PublicLayout>
+        }
+      />
+      <Route
+        path="/books"
+        element={
+          <PublicLayout>
+            <BooksPage />
           </PublicLayout>
         }
       />

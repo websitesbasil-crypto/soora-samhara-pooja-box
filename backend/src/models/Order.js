@@ -1,5 +1,16 @@
 import mongoose from 'mongoose';
-import { ORDER_STATUS, PAYMENT_STATUS } from '../config/constants.js';
+import { ORDER_STATUS, PAYMENT_STATUS, PRODUCT_CATEGORIES, VALID_PRODUCT_CATEGORIES } from '../config/constants.js';
+
+const OrderItemSchema = new mongoose.Schema({
+  productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+  sku: { type: String, default: '', trim: true },
+  title: { type: String, required: true, trim: true },
+  category: { type: String, enum: VALID_PRODUCT_CATEGORIES, default: PRODUCT_CATEGORIES.YAAGAM },
+  quantity: { type: Number, required: true, min: 1 },
+  unitPriceInPaise: { type: Number, required: true, min: 0 },
+  deliveryChargeInPaise: { type: Number, default: 0, min: 0 },
+  lineTotalInPaise: { type: Number, required: true, min: 0 }
+}, { _id: false });
 
 const OrderTimelineSchema = new mongoose.Schema({
   status: { type: String, required: true },
@@ -46,11 +57,21 @@ const OrderSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  category: {
+    type: String,
+    enum: VALID_PRODUCT_CATEGORIES,
+    default: PRODUCT_CATEGORIES.YAAGAM,
+    index: true
+  },
+  items: {
+    type: [OrderItemSchema],
+    default: []
+  },
   quantity: {
     type: Number,
     required: true,
     min: 1,
-    max: 20
+    max: 100
   },
   unitPriceInPaise: {
     type: Number,

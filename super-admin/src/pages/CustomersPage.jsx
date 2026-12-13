@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import Button from '../components/atoms/Button';
 import { Search } from 'lucide-react';
 
 export const CustomersPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -11,7 +13,7 @@ export const CustomersPage = () => {
   const fetchCustomers = async () => {
     setLoading(true);
     try {
-      const res = await adminService.getCustomers({ search });
+      const res = await adminService.getCustomers({ search, category: activeCategory });
       if (res.success && res.data) {
         setCustomers(res.data.customers);
       }
@@ -24,13 +26,18 @@ export const CustomersPage = () => {
 
   useEffect(() => {
     fetchCustomers();
-  }, []);
+  }, [activeCategory]);
 
   return (
     <div>
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem' }}>
+        <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', display: 'flex', alignItems: 'center', gap: 10 }}>
           Devotee & Customer Directory
+          {isFiltered && (
+            <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+              {categoryLabel}
+            </span>
+          )}
         </h1>
         <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
           Search and review customer records, delivery addresses, and cumulative order history.

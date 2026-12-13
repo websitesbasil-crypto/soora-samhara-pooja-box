@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import StatCard from '../components/molecules/StatCard';
 import { IndianRupee, TrendingUp, ShoppingBag, RotateCcw } from 'lucide-react';
 
 export const AnalyticsPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -11,7 +13,7 @@ export const AnalyticsPage = () => {
     const fetchAnalytics = async () => {
       try {
         setLoading(true);
-        const res = await adminService.getDashboard();
+        const res = await adminService.getDashboard(activeCategory);
         if (res.success && res.data) {
           setData(res.data);
         }
@@ -23,7 +25,7 @@ export const AnalyticsPage = () => {
     };
 
     fetchAnalytics();
-  }, []);
+  }, [activeCategory]);
 
   if (loading) return <div style={{ padding: 40, textAlign: 'center' }}>Loading revenue analytics...</div>;
 
@@ -33,8 +35,13 @@ export const AnalyticsPage = () => {
   return (
     <div>
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem' }}>
+        <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', display: 'flex', alignItems: 'center', gap: 10 }}>
           Revenue & Financial Analytics
+          {isFiltered && (
+            <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+              {categoryLabel}
+            </span>
+          )}
         </h1>
         <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
           Audited financial reporting derived strictly from captured Razorpay payments.

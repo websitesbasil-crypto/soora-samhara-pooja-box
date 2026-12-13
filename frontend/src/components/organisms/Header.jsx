@@ -1,11 +1,15 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { ShoppingBag } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
+import { useBookCart } from '../../context/BookCartContext';
 
 export const Header = () => {
   const location = useLocation();
   const isHome = location.pathname === '/';
+  const isBooks = location.pathname.startsWith('/books');
   const { customer, isAuthenticated, openAuthModal, openMyOrdersModal, logout } = useCustomerAuth();
+  const { count: cartCount, setIsOpen: setCartOpen } = useBookCart();
 
   const scrollToSection = (id) => {
     if (isHome) {
@@ -36,6 +40,12 @@ export const Header = () => {
             onClick={() => scrollToSection('top')}
           >
             Home
+          </Link>
+          <Link
+            to="/books"
+            className="nav-link-track"
+          >
+            Books
           </Link>
           <Link
             to="/profile"
@@ -105,7 +115,22 @@ export const Header = () => {
             </button>
           )}
 
-          {isHome ? (
+          {isBooks ? (
+            <button
+              type="button"
+              className="mini"
+              onClick={() => setCartOpen(true)}
+              style={{
+                cursor: 'pointer',
+                background: 'rgba(228, 182, 85, 0.16)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6
+              }}
+            >
+              <ShoppingBag size={14} /> Cart {cartCount > 0 ? `(${cartCount})` : ''}
+            </button>
+          ) : isHome ? (
             <a className="mini" href="#order" onClick={(e) => { e.preventDefault(); scrollToSection('order'); }}>
               Order the box
             </a>

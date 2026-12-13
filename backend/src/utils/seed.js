@@ -6,7 +6,7 @@ import Product from '../models/Product.js';
 import AdminUser from '../models/AdminUser.js';
 import Setting from '../models/Setting.js';
 import bcrypt from 'bcryptjs';
-import { DEFAULT_PRODUCT, ADMIN_ROLES } from '../config/constants.js';
+import { DEFAULT_PRODUCT, ADMIN_ROLES, PRODUCT_CATEGORIES } from '../config/constants.js';
 
 export const seedDatabase = async () => {
   console.log('[Seed] Seeding database...');
@@ -19,6 +19,8 @@ export const seedDatabase = async () => {
   const productData = {
     name: 'Maha Sudarshana Yaagam',
     slug: DEFAULT_PRODUCT.slug,
+    sku: 'SST-MSY-2026',
+    category: PRODUCT_CATEGORIES.YAAGAM,
     tamilTitle: 'மஹா சுதர்சன யாகம்',
     description: 'Register your Sankalpam for the Maha Sudarshana Yaagam, a sacred Vedic fire ritual to Lord Sudarshana, the divine discus of Lord Maha Vishnu, performed by Sri Sankara TV in Tirupathi on the holy day of Vaikunta Ekadesi. Every registered devotee receives a special Sankalpam box of eight sacred items, dispatched by post to the registered address after the Yaagam.',
     priceInPaise: 250000, // ₹2,500.00
@@ -79,6 +81,12 @@ export const seedDatabase = async () => {
     product.description = productData.description;
     product.eventDate = productData.eventDate;
     product.eventLocation = productData.eventLocation;
+    if (!product.category) {
+      product.category = PRODUCT_CATEGORIES.YAAGAM;
+    }
+    if (!product.sku) {
+      product.sku = productData.sku;
+    }
     if (product.certificateConfig) {
       product.certificateConfig.subtitle = productData.certificateConfig.subtitle;
       product.certificateConfig.verificationPoints = productData.certificateConfig.verificationPoints;
@@ -91,6 +99,218 @@ export const seedDatabase = async () => {
     }
     await product.save();
     console.log('[Seed] Updated existing product to Maha Sudarshana Yaagam.');
+  }
+
+  // 1b. Seed Book Series: 1000 Namangal 1000 Kathaigal (Volumes 1-6 + Complete Set Bundle)
+  // Idempotent: creates only if slug does not exist so admin edits are never overwritten.
+  const bookProducts = [
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 1',
+      slug: 'book-vol-1',
+      sku: 'SST-1000N-V1',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 1',
+      description: 'The opening volume of the series, where the journey through the sacred names and their stories begins.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 1,
+      isActive: true,
+      imageUrl: '/books/Book 01.png',
+      metadata: {
+        volume: 1,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: false
+      }
+    },
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 2',
+      slug: 'book-vol-2',
+      sku: 'SST-1000N-V2',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 2',
+      description: 'The journey continues with more divine names and the mythological stories associated with them.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 2,
+      isActive: true,
+      imageUrl: '/books/Book 02.png',
+      metadata: {
+        volume: 2,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: false
+      }
+    },
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 3',
+      slug: 'book-vol-3',
+      sku: 'SST-1000N-V3',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 3',
+      description: 'Further names of the Sahasranamam, each paired with a story told in simple, engaging Tamil.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 3,
+      isActive: true,
+      imageUrl: '/books/Book 03.png',
+      metadata: {
+        volume: 3,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: false
+      }
+    },
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 4',
+      slug: 'book-vol-4',
+      sku: 'SST-1000N-V4',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 4',
+      description: 'The midpoint of the series: more sacred names and the timeless stories behind them.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 4,
+      isActive: true,
+      imageUrl: '/books/Book 04.png',
+      metadata: {
+        volume: 4,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: false
+      }
+    },
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 5',
+      slug: 'book-vol-5',
+      sku: 'SST-1000N-V5',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 5',
+      description: 'Divine names and their stories for devotional reading at home and with family.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 5,
+      isActive: true,
+      imageUrl: '/books/Book 05.png',
+      metadata: {
+        volume: 5,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: false
+      }
+    },
+    {
+      name: '1000 Namangal 1000 Kathaigal – Volume 6',
+      slug: 'book-vol-6',
+      sku: 'SST-1000N-V6',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – பாகம் 6',
+      description: 'The latest release in the series: the newest collection of sacred names and their stories.',
+      priceInPaise: 35000,
+      deliveryChargeInPaise: 5000,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 99,
+      sortOrder: 6,
+      isActive: true,
+      imageUrl: '/books/Book 06.png',
+      metadata: {
+        volume: 6,
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: false,
+        featured: true,
+        badge: 'Latest Release',
+        longDescription: [
+          'Volume 6 is the latest release in the 1000 Namangal 1000 Kathaigal series by Dr. U. Ve. Venkatesh, continuing the journey through the sacred names of the Vishnu Sahasranamam and the fascinating stories behind them.',
+          'Written in simple, engaging Tamil, it blends Bhakti, Jnana and Itihasa, so readers of every generation can understand the meaning of each divine name and enjoy the story it carries.'
+        ],
+        highlights: [
+          'The newest volume in the series',
+          'Divine names explained with their associated stories',
+          'Simple and engaging Tamil for all ages',
+          'A meaningful book for family reading and gifting'
+        ],
+        specs: [
+          { label: 'Language', value: 'Tamil' },
+          { label: 'Author', value: 'Dr. U. Ve. Venkatesh' },
+          { label: 'Publisher', value: 'Sri Sankara TV' },
+          { label: 'Series', value: 'Volume 6' }
+        ]
+      }
+    },
+    {
+      name: 'Complete Collection – Volumes 1 to 6',
+      slug: 'book-bundle-all-6',
+      sku: 'SST-1000N-SET6',
+      category: PRODUCT_CATEGORIES.BOOKS,
+      tamilTitle: '1000 நாமங்கள் 1000 கதைகள் – முழு தொகுப்பு (பாகங்கள் 1–6)',
+      description: 'Own the entire six-volume Tamil spiritual collection of 1000 Namangal 1000 Kathaigal with free delivery across India.',
+      priceInPaise: 210000,
+      deliveryChargeInPaise: 0,
+      currency: 'INR',
+      minQuantity: 1,
+      maxQuantity: 20,
+      sortOrder: 7,
+      isActive: true,
+      imageUrl: '/books/Book 06.png',
+      metadata: {
+        series: '1000 Namangal 1000 Kathaigal',
+        subtitle: 'Vishnu Sahasranamam',
+        author: 'Dr. U. Ve. Venkatesh',
+        language: 'Tamil',
+        publisher: 'Sri Sankara TV',
+        isBundle: true,
+        featured: false,
+        badge: 'Free Delivery'
+      }
+    }
+  ];
+
+  for (const book of bookProducts) {
+    const existingBook = await Product.findOne({ slug: book.slug });
+    if (!existingBook) {
+      await Product.create(book);
+      console.log(`[Seed] Created book product: ${book.sku}`);
+    }
   }
 
   // 2. Seed initial Super Admin

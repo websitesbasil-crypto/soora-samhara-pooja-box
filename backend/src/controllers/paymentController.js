@@ -4,6 +4,7 @@ import Payment from '../models/Payment.js';
 import Order from '../models/Order.js';
 import AuditLog from '../models/AuditLog.js';
 import { PAYMENT_STATUS } from '../config/constants.js';
+import { buildCategoryQuery } from '../utils/categoryFilter.js';
 
 export const verifyPayment = async (req, res) => {
   try {
@@ -67,9 +68,9 @@ export const handleWebhook = async (req, res) => {
 
 export const getAdminPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 20, status, search } = req.query;
+    const { page = 1, limit = 20, status, search, category } = req.query;
 
-    const query = {};
+    const query = { ...buildCategoryQuery(category) };
     if (status) query.status = status;
     if (search) {
       const searchRegex = new RegExp(search.trim(), 'i');

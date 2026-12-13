@@ -2,6 +2,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import {
   createOrder,
+  createCartOrder,
   getOrderStatus,
   getCustomerOrders,
   getAdminOrders,
@@ -25,6 +26,7 @@ const orderCreationLimiter = rateLimit({
 
 // Customer Public Endpoints
 router.post('/', orderCreationLimiter, optionalCustomerToken, createOrder);
+router.post('/cart', orderCreationLimiter, optionalCustomerToken, createCartOrder);
 router.get('/customer/my-orders', getCustomerOrders);
 router.get('/:orderNumber/status', getOrderStatus);
 

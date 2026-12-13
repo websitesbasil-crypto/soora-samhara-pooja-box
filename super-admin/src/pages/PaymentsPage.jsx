@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import Badge from '../components/atoms/Badge';
 import Button from '../components/atoms/Button';
 import { RefreshCw, Search } from 'lucide-react';
 
 export const PaymentsPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
@@ -14,7 +16,7 @@ export const PaymentsPage = () => {
   const fetchPayments = async () => {
     setLoading(true);
     try {
-      const res = await adminService.getPayments({ status: statusFilter, search });
+      const res = await adminService.getPayments({ status: statusFilter, search, category: activeCategory });
       if (res.success && res.data) {
         setPayments(res.data.payments);
       }
@@ -27,7 +29,7 @@ export const PaymentsPage = () => {
 
   useEffect(() => {
     fetchPayments();
-  }, [statusFilter]);
+  }, [statusFilter, activeCategory]);
 
   const handleReconcile = async (id) => {
     setReconcilingId(id);
@@ -48,8 +50,13 @@ export const PaymentsPage = () => {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem' }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', display: 'flex', alignItems: 'center', gap: 10 }}>
             Razorpay Payment Management
+            {isFiltered && (
+              <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+                {categoryLabel}
+              </span>
+            )}
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
             Monitor gateway transactions, verify webhook delivery, and reconcile pending payments.

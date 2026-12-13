@@ -5,6 +5,28 @@ import Customer from '../models/Customer.js';
 import orderService from '../services/orderService.js';
 import brevoService from '../services/brevoService.js';
 import { ORDER_STATUS, PAYMENT_STATUS } from '../config/constants.js';
+import { buildCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
+
+export const createCartOrder = async (req, res) => {
+  try {
+    const { items, customer } = req.body;
+    const result = await orderService.createCartOrder({
+      items,
+      customer,
+      customerUser: req.customer
+    });
+    res.status(201).json({
+      success: true,
+      message: 'Order created successfully. Please complete payment.',
+      data: result
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: err.message
+    });
+  }
+};
 
 export const createOrder = async (req, res) => {
   try {
@@ -72,9 +94,9 @@ export const getOrderStatus = async (req, res) => {
 
 export const getAdminOrders = async (req, res) => {
   try {
-    const { page = 1, limit = 20, search, orderStatus, paymentStatus, startDate, endDate } = req.query;
+    const { page = 1, limit = 20, search, orderStatus, paymentStatus, startDate, endDate, category } = req.query;
 
-    const query = {};
+    const query = { ...buildCategoryQuery(category) };
 
     if (search) {
       const searchRegex = new RegExp(search.trim(), 'i');
@@ -98,9 +120,18 @@ export const getAdminOrders = async (req, res) => {
     }
 
     if (startDate || endDate) {
-      query.createdAt = {};
-      if (startDate) query.createdAt.$gte = new Date(startDate);
-      if (endDate) query.createdAt.$lte = new Date(endDate);
+      const dateQuery = {};
+      if (startDate) {
+        const s = new Date(/^\d{4}-\d{2}-\d{2}$/.test(startDate) ? `${startDate}T00:00:00.000+05:30` : startDate);
+        if (!Number.isNaN(s.getTime())) dateQuery.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(/^\d{4}-\d{2}-\d{2}$/.test(endDate) ? `${endDate}T23:59:59.999+05:30` : endDate);
+        if (!Number.isNaN(e.getTime())) dateQuery.$lte = e;
+      }
+      if (Object.keys(dateQuery).length > 0) {
+        query.createdAt = dateQuery;
+      }
     }
 
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
@@ -264,12 +295,32 @@ export const updateOrderStatus = async (req, res) => {
 
 export const exportOrdersCSV = async (req, res) => {
   try {
+    const categoryFilter = normalizeCategoryFilter(req.query.category);
+    const { startDate, endDate } = req.query;
+    const categoryQuery = categoryFilter ? { category: categoryFilter } : {};
+    if (startDate || endDate) {
+      const dateQuery = {};
+      if (startDate) {
+        const s = new Date(/^\d{4}-\d{2}-\d{2}$/.test(startDate) ? `${startDate}T00:00:00.000+05:30` : startDate);
+        if (!Number.isNaN(s.getTime())) dateQuery.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(/^\d{4}-\d{2}-\d{2}$/.test(endDate) ? `${endDate}T23:59:59.999+05:30` : endDate);
+        if (!Number.isNaN(e.getTime())) dateQuery.$lte = e;
+      }
+      if (Object.keys(dateQuery).length > 0) {
+        categoryQuery.createdAt = dateQuery;
+      }
+    }
     const orders = await Order.find({
-      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, 'REFUNDED'] }
+      ...categoryQuery,
+      paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.REFUNDED] }
     }).sort({ createdAt: -1 });
 
     const headers = [
       'Order Number',
+      'Category',
+      'Product / Items',
       'Created At',
       'Customer Name',
       'Mobile Phone',
@@ -280,6 +331,7 @@ export const exportOrdersCSV = async (req, res) => {
       'Pincode',
       'Quantity',
       'Unit Price (INR)',
+      'Delivery (INR)',
       'Total Amount (INR)',
       'Payment Status',
       'Order Status',
@@ -290,12 +342,21 @@ export const exportOrdersCSV = async (req, res) => {
 
     const escapeCSV = (val) => {
       if (val === null || val === undefined) return '""';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
+      let str = String(val);
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
     };
 
     const rows = orders.map(o => [
       escapeCSV(o.orderNumber),
+      escapeCSV(o.category || 'yaagam'),
+      escapeCSV(
+        Array.isArray(o.items) && o.items.length > 0
+          ? o.items.map(it => `${it.title} x${it.quantity}`).join('; ')
+          : o.productName
+      ),
       escapeCSV(new Date(o.createdAt).toISOString()),
       escapeCSV(o.customer?.name),
       escapeCSV(o.customer?.phone),
@@ -306,6 +367,7 @@ export const exportOrdersCSV = async (req, res) => {
       escapeCSV(o.customer?.pincode),
       escapeCSV(o.quantity),
       escapeCSV(o.unitPriceInPaise / 100),
+      escapeCSV((o.deliveryChargeInPaise || 0) / 100),
       escapeCSV(o.totalAmountInPaise / 100),
       escapeCSV(o.paymentStatus),
       escapeCSV(o.orderStatus),
@@ -315,12 +377,13 @@ export const exportOrdersCSV = async (req, res) => {
     ].join(','));
 
     const csvContent = [headers.join(','), ...rows].join('\n');
+    const suffix = categoryFilter || 'all';
 
     res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="sri_sankara_orders_${Date.now()}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="sri_sankara_orders_${suffix}_${Date.now()}.csv"`);
     res.status(200).send(csvContent);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 };
 
@@ -443,6 +506,9 @@ export const getCustomerOrders = async (req, res) => {
 export const createManualOrder = async (req, res) => {
   try {
     const {
+      category,
+      productId,
+      items,
       customerName,
       customerPhone,
       customerEmail,
@@ -459,6 +525,9 @@ export const createManualOrder = async (req, res) => {
     } = req.body;
 
     const order = await orderService.createManualOrder({
+      category,
+      productId,
+      items,
       customerName,
       customerPhone,
       customerEmail,

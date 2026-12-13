@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { PAYMENT_STATUS } from '../config/constants.js';
+import { PAYMENT_STATUS, PRODUCT_CATEGORIES, VALID_PRODUCT_CATEGORIES } from '../config/constants.js';
 
 const PaymentSchema = new mongoose.Schema({
   internalPaymentId: {
@@ -17,6 +17,12 @@ const PaymentSchema = new mongoose.Schema({
   orderNumber: {
     type: String,
     required: true,
+    index: true
+  },
+  category: {
+    type: String,
+    enum: VALID_PRODUCT_CATEGORIES,
+    default: PRODUCT_CATEGORIES.YAAGAM,
     index: true
   },
   razorpayOrderId: {

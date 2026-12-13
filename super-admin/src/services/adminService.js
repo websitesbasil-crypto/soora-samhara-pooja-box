@@ -1,5 +1,16 @@
 import { api } from './apiClient';
 
+const buildQuery = (params = {}) => {
+  const clean = {};
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '' && !(k === 'category' && v === 'all')) {
+      clean[k] = v;
+    }
+  });
+  const q = new URLSearchParams(clean).toString();
+  return q ? `?${q}` : '';
+};
+
 export const adminService = {
   // Authentication
   login: async (credentials) => api.post('/admin/auth/login', credentials),
@@ -7,50 +18,50 @@ export const adminService = {
   getMe: async () => api.get('/admin/auth/me'),
 
   // Dashboard & Analytics
-  getDashboard: async () => api.get('/admin/dashboard'),
+  getDashboard: async (category) => api.get(`/admin/dashboard${buildQuery({ category })}`),
 
   // Orders
   getOrders: async (params = {}) => {
-    const q = new URLSearchParams(params).toString();
-    return api.get(`/orders/admin/list${q ? `?${q}` : ''}`);
+    return api.get(`/orders/admin/list${buildQuery(params)}`);
   },
   getOrderById: async (id) => api.get(`/orders/admin/${id}`),
   createManualOrder: async (data) => api.post('/orders/admin/manual', data),
   updateOrderStatus: async (id, data) => api.patch(`/orders/admin/${id}/status`, data),
   deleteOrder: async (id) => api.delete(`/orders/admin/${id}`),
-  exportOrdersCSV: async () => api.get('/orders/admin/export-csv'),
+  exportOrdersCSV: async (categoryOrParams) => {
+    const params = typeof categoryOrParams === 'string'
+      ? { category: categoryOrParams }
+      : (categoryOrParams || {});
+    return api.get(`/orders/admin/export-csv${buildQuery(params)}`);
+  },
 
   // Products
-  getProducts: async () => api.get('/products/admin/all'),
+  getProducts: async (category) => api.get(`/products/admin/all${buildQuery({ category })}`),
   updateProduct: async (id, data) => api.patch(`/products/admin/${id}`, data),
 
   // Customers
   getCustomers: async (params = {}) => {
-    const q = new URLSearchParams(params).toString();
-    return api.get(`/admin/customers${q ? `?${q}` : ''}`);
+    return api.get(`/admin/customers${buildQuery(params)}`);
   },
 
   // Payments & Refunds
   getPayments: async (params = {}) => {
-    const q = new URLSearchParams(params).toString();
-    return api.get(`/payments/admin/list${q ? `?${q}` : ''}`);
+    return api.get(`/payments/admin/list${buildQuery(params)}`);
   },
   reconcilePayment: async (id) => api.post(`/payments/admin/${id}/reconcile`),
   refundPayment: async (id, data) => api.post(`/payments/admin/${id}/refund`, data),
   getRefunds: async (params = {}) => {
-    const q = new URLSearchParams(params).toString();
-    return api.get(`/admin/refunds${q ? `?${q}` : ''}`);
+    return api.get(`/admin/refunds${buildQuery(params)}`);
   },
 
   // Brevo Email Logs
   getEmailLogs: async (params = {}) => {
-    const q = new URLSearchParams(params).toString();
-    return api.get(`/admin/email-logs${q ? `?${q}` : ''}`);
+    return api.get(`/admin/email-logs${buildQuery(params)}`);
   },
   retryEmail: async (id) => api.post(`/admin/email-logs/${id}/retry`),
 
   // Content Management
-  getContent: async () => api.get('/admin/content'),
+  getContent: async (category) => api.get(`/admin/content${buildQuery({ category })}`),
   updateContent: async (data) => api.patch('/admin/content', data),
 
   // Staff User Management

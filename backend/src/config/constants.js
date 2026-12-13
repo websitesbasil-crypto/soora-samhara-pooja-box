@@ -35,9 +35,23 @@ export const EMAIL_TEMPLATES = {
   PASSWORD_RESET_OTP: 'PASSWORD_RESET_OTP'
 };
 
+export const PRODUCT_CATEGORIES = {
+  ALL: 'all',
+  YAAGAM: 'yaagam',
+  BOOKS: 'books',
+  POOJA_BOX: 'pooja_box'
+};
+
+export const VALID_PRODUCT_CATEGORIES = [
+  PRODUCT_CATEGORIES.YAAGAM,
+  PRODUCT_CATEGORIES.BOOKS,
+  PRODUCT_CATEGORIES.POOJA_BOX
+];
+
 export const DEFAULT_PRODUCT = {
   name: 'Maha Sudarshana Yaagam',
   slug: 'soora-samhara-pooja-box-2026',
+  category: PRODUCT_CATEGORIES.YAAGAM,
   priceInPaise: 250000, // ₹2,500
   currency: 'INR',
   maxQuantityPerOrder: 20,

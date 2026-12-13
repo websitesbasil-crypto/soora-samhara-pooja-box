@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import Badge from '../components/atoms/Badge';
 import Button from '../components/atoms/Button';
 import { RefreshCw, RotateCcw } from 'lucide-react';
 
 export const RefundsPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [refunds, setRefunds] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchRefunds = async () => {
     setLoading(true);
     try {
-      const res = await adminService.getRefunds();
+      const res = await adminService.getRefunds({ category: activeCategory });
       if (res.success && res.data) {
         setRefunds(res.data.refunds);
       }
@@ -24,14 +26,19 @@ export const RefundsPage = () => {
 
   useEffect(() => {
     fetchRefunds();
-  }, []);
+  }, [activeCategory]);
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem' }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', display: 'flex', alignItems: 'center', gap: 10 }}>
             Refund Management & Audit
+            {isFiltered && (
+              <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+                {categoryLabel}
+              </span>
+            )}
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
             Historical record of all authorized refunds processed through Razorpay.

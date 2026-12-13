@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { PRODUCT_CATEGORIES, VALID_PRODUCT_CATEGORIES } from '../config/constants.js';
 
 const ProductContentSchema = new mongoose.Schema({
   qty: { type: String, default: '1×' },
@@ -16,19 +17,30 @@ const TempleSchema = new mongoose.Schema({
 
 const ProductSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
-  slug: { type: String, required: true, unique: true, index: true, lowercase: true, trim: true },
+  slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  sku: { type: String, trim: true, uppercase: true, sparse: true, index: true },
+  category: {
+    type: String,
+    enum: VALID_PRODUCT_CATEGORIES,
+    default: PRODUCT_CATEGORIES.YAAGAM,
+    index: true
+  },
   tamilTitle: { type: String, default: 'மஹா சுதர்சன யாகம்' },
   description: { type: String, required: true },
   priceInPaise: { type: Number, required: true, min: 0 }, // e.g. 250000 = ₹2,500.00
+  mrpInPaise: { type: Number, default: null, min: 0 },
+  deliveryChargeInPaise: { type: Number, default: 0, min: 0 },
   currency: { type: String, default: 'INR', uppercase: true },
   minQuantity: { type: Number, default: 1, min: 1 },
   maxQuantity: { type: Number, default: 20, max: 100 },
+  sortOrder: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true, index: true },
   stockCapacity: { type: Number, default: null }, // null = unlimited
   reservedCount: { type: Number, default: 0 },
   eventDate: { type: Date, default: new Date('2026-12-20T00:00:00+05:30') },
   eventLocation: { type: String, default: 'Tirupathi' },
   imageUrl: { type: String, default: '/hero-product-kit.png' },
+  metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   contents: [ProductContentSchema],
   insideBoxConfig: {
     eyebrow: { type: String, default: 'Inside the box' },

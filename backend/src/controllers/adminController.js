@@ -11,6 +11,7 @@ import Product from '../models/Product.js';
 import analyticsService from '../services/analyticsService.js';
 import brevoService from '../services/brevoService.js';
 import { ADMIN_ROLES, PAYMENT_STATUS } from '../config/constants.js';
+import { buildCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
 export const login = async (req, res) => {
   try {
@@ -79,20 +80,37 @@ export const getMe = async (req, res) => {
 
 export const getDashboard = async (req, res) => {
   try {
-    const data = await analyticsService.getDashboardSummary();
+    const data = await analyticsService.getDashboardSummary(req.query.category);
     res.status(200).json({ success: true, data });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 };
 
 export const getCustomers = async (req, res) => {
   try {
-    const { page = 1, limit = 20, search } = req.query;
+    const { page = 1, limit = 20, search, category } = req.query;
     const query = {};
 
+    const normalizedCategory = normalizeCategoryFilter(category);
+    if (normalizedCategory) {
+      const catCustomerIds = await Order.distinct('customerId', {
+        category: normalizedCategory,
+        customerId: { $ne: null }
+      });
+      const catPhones = await Order.distinct('customer.phone', { category: normalizedCategory });
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { _id: { $in: catCustomerIds } },
+          { phone: { $in: catPhones } }
+        ]
+      });
+    }
+
     if (search) {
-      const searchRegex = new RegExp(search.trim(), 'i');
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escaped, 'i');
       query.$or = [
         { name: searchRegex },
         { phone: searchRegex },
@@ -103,6 +121,7 @@ export const getCustomers = async (req, res) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const total = await Customer.countDocuments(query);
     const customers = await Customer.find(query)
+      .select('-passwordHash -resetPasswordOtp -resetPasswordExpires')
       .sort({ updatedAt: -1 })
       .skip(skip)
       .limit(parseInt(limit, 10));
@@ -126,9 +145,15 @@ export const getCustomers = async (req, res) => {
 
 export const getEmailLogs = async (req, res) => {
   try {
-    const { page = 1, limit = 20, status } = req.query;
+    const { page = 1, limit = 20, status, category } = req.query;
     const query = {};
     if (status) query.status = status;
+
+    const normalizedCategory = normalizeCategoryFilter(category);
+    if (normalizedCategory) {
+      const orderIds = await Order.distinct('_id', { category: normalizedCategory });
+      query.orderId = { $in: orderIds };
+    }
 
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const total = await EmailLog.countDocuments(query);
@@ -341,8 +366,9 @@ export const getAuditLogs = async (req, res) => {
 
 export const getRefunds = async (req, res) => {
   try {
-    const { page = 1, limit = 20 } = req.query;
+    const { page = 1, limit = 20, category } = req.query;
     const query = {
+      ...buildCategoryQuery(category),
       $or: [
         { 'refund.isRefunded': true },
         { paymentStatus: PAYMENT_STATUS.REFUNDED }
@@ -386,17 +412,21 @@ export const getRefunds = async (req, res) => {
 
 export const getContent = async (req, res) => {
   try {
-    const product = await Product.findOne({ isActive: true }) || await Product.findOne();
+    const categoryQuery = buildCategoryQuery(req.query.category);
+    const product = await Product.findOne({ ...categoryQuery, isActive: true }).sort({ sortOrder: 1 })
+      || await Product.findOne(categoryQuery).sort({ sortOrder: 1 });
+    const products = await Product.find(categoryQuery).sort({ sortOrder: 1, createdAt: 1 });
     const settings = await Setting.find();
     res.status(200).json({
       success: true,
       data: {
         product,
+        products,
         settings
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 };
 

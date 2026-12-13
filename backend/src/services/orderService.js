@@ -8,7 +8,8 @@ import Customer from '../models/Customer.js';
 import AuditLog from '../models/AuditLog.js';
 import razorpayService from './razorpayService.js';
 import brevoService from './brevoService.js';
-import { ORDER_STATUS, PAYMENT_STATUS, DEFAULT_PRODUCT } from '../config/constants.js';
+import msg91Service from './msg91Service.js';
+import { ORDER_STATUS, PAYMENT_STATUS, DEFAULT_PRODUCT, PRODUCT_CATEGORIES } from '../config/constants.js';
 
 class OrderService {
   generateOrderNumber() {
@@ -119,8 +120,21 @@ class OrderService {
       productId: product._id,
       productName: product.name,
       productSlug: product.slug,
+      category: product.category || PRODUCT_CATEGORIES.YAAGAM,
+      items: [{
+        productId: product._id,
+        sku: product.sku || '',
+        title: product.name,
+        category: product.category || PRODUCT_CATEGORIES.YAAGAM,
+        quantity: qty,
+        unitPriceInPaise,
+        deliveryChargeInPaise,
+        lineTotalInPaise: subtotalInPaise + deliveryChargeInPaise
+      }],
       quantity: qty,
       unitPriceInPaise,
+      subtotalInPaise,
+      deliveryChargeInPaise,
       totalAmountInPaise,
       currency: product.currency || 'INR',
       customer: {
@@ -154,6 +168,171 @@ class OrderService {
       quantity: qty,
       customer: draftPayload.customer,
       sankalpamDetails: cleanSankalpamDetails,
+      orderToken
+    };
+  }
+
+  async createCartOrder({ items, customer, customerUser = null }) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Your cart is empty. Please add at least one item.');
+    }
+
+    // Validate customer details
+    if (!customer || !customer.name || customer.name.trim().length < 2) {
+      throw new Error('Enter your full name (minimum 2 characters).');
+    }
+    if (!customer.phone || !this.validatePhone(customer.phone)) {
+      throw new Error('Enter a valid 10-digit Indian mobile number.');
+    }
+    if (!customer.address || customer.address.trim().length < 8) {
+      throw new Error('Enter your full delivery address (minimum 8 characters).');
+    }
+    if (!customer.city || customer.city.trim().length < 2) {
+      throw new Error('Enter your city.');
+    }
+    if (!customer.state || customer.state.trim().length < 2) {
+      throw new Error('Enter your state.');
+    }
+    if (!customer.pincode || !this.validatePincode(customer.pincode)) {
+      throw new Error('Enter a valid 6-digit PIN code.');
+    }
+
+    // Aggregate quantities per identifier so duplicate lines merge cleanly
+    const mergedMap = new Map();
+    for (const raw of items) {
+      const qty = parseInt(raw?.quantity ?? raw?.qty, 10);
+      if (isNaN(qty) || qty < 1 || qty > 99) {
+        throw new Error('Each item quantity must be between 1 and 99.');
+      }
+      const key = String(raw?.productId || raw?.sku || raw?.slug || '').trim();
+      if (!key) {
+        throw new Error('Invalid cart item identifier.');
+      }
+      const prev = mergedMap.get(key) || { productId: raw?.productId, sku: raw?.sku, slug: raw?.slug, quantity: 0 };
+      prev.quantity += qty;
+      mergedMap.set(key, prev);
+    }
+
+    const resolvedItems = [];
+    let subtotalInPaise = 0;
+    let deliveryChargeInPaise = 0;
+    let totalQuantity = 0;
+
+    for (const entry of mergedMap.values()) {
+      let product = null;
+      if (entry.productId) {
+        product = await Product.findOne({ _id: entry.productId, isActive: true });
+      } else if (entry.sku) {
+        product = await Product.findOne({ sku: String(entry.sku).toUpperCase().trim(), isActive: true });
+      } else if (entry.slug) {
+        product = await Product.findOne({ slug: String(entry.slug).toLowerCase().trim(), isActive: true });
+      }
+
+      if (!product) {
+        throw new Error(`Product "${entry.sku || entry.slug || entry.productId}" is unavailable.`);
+      }
+
+      const itemUnitPrice = product.priceInPaise;
+      const itemDelivery = product.deliveryChargeInPaise || 0;
+      const itemSubtotal = itemUnitPrice * entry.quantity;
+      const itemDeliveryTotal = itemDelivery * entry.quantity;
+
+      subtotalInPaise += itemSubtotal;
+      deliveryChargeInPaise += itemDeliveryTotal;
+      totalQuantity += entry.quantity;
+
+      resolvedItems.push({
+        productId: product._id,
+        sku: product.sku || '',
+        title: product.name,
+        category: product.category || PRODUCT_CATEGORIES.BOOKS,
+        quantity: entry.quantity,
+        unitPriceInPaise: itemUnitPrice,
+        deliveryChargeInPaise: itemDelivery,
+        lineTotalInPaise: itemSubtotal + itemDeliveryTotal
+      });
+    }
+
+    const totalAmountInPaise = subtotalInPaise + deliveryChargeInPaise;
+    if (totalAmountInPaise <= 0) {
+      throw new Error('Order total must be greater than zero.');
+    }
+
+    const orderCategory = resolvedItems[0].category || PRODUCT_CATEGORIES.BOOKS;
+    const summaryName = resolvedItems.length === 1
+      ? resolvedItems[0].title
+      : `${resolvedItems[0].category === PRODUCT_CATEGORIES.BOOKS ? '1000 Namangal Books' : 'Multi-item Order'} (${totalQuantity} items)`;
+
+    const orderNumber = this.generateOrderNumber();
+    const cleanPhone = this.normalizePhone(customer.phone);
+    const cleanCustomer = {
+      name: customer.name.trim(),
+      phone: cleanPhone,
+      email: customer.email ? customer.email.trim().toLowerCase() : '',
+      address: customer.address.trim(),
+      city: customer.city.trim(),
+      state: customer.state.trim() || 'Tamil Nadu',
+      pincode: customer.pincode.trim()
+    };
+
+    const razorpayOrder = await razorpayService.createOrder({
+      orderNumber,
+      amountInPaise: totalAmountInPaise,
+      currency: 'INR',
+      notes: {
+        orderNumber,
+        category: orderCategory,
+        productName: summaryName,
+        quantity: String(totalQuantity),
+        customerName: cleanCustomer.name,
+        customerPhone: cleanCustomer.phone,
+        customerEmail: cleanCustomer.email,
+        city: cleanCustomer.city,
+        state: cleanCustomer.state,
+        pincode: cleanCustomer.pincode
+      }
+    });
+
+    const draftPayload = {
+      orderNumber,
+      razorpayOrderId: razorpayOrder.id,
+      productId: resolvedItems[0].productId,
+      productName: summaryName,
+      category: orderCategory,
+      items: resolvedItems,
+      quantity: totalQuantity,
+      unitPriceInPaise: resolvedItems.length === 1
+        ? resolvedItems[0].unitPriceInPaise
+        : Math.round(subtotalInPaise / totalQuantity),
+      subtotalInPaise,
+      deliveryChargeInPaise,
+      totalAmountInPaise,
+      currency: 'INR',
+      customer: cleanCustomer,
+      sankalpamDetails: [],
+      customerId: customerUser?._id || null
+    };
+
+    const orderToken = jwt.sign(
+      draftPayload,
+      process.env.ADMIN_JWT_SECRET || 'super_secret_jwt_key_sri_sankara_tv_2026_dev_mode',
+      { expiresIn: '24h' }
+    );
+
+    return {
+      orderNumber,
+      razorpayOrderId: razorpayOrder.id,
+      category: orderCategory,
+      items: resolvedItems,
+      subtotalInPaise,
+      deliveryChargeInPaise,
+      amountInPaise: totalAmountInPaise,
+      amountInRupees: totalAmountInPaise / 100,
+      currency: 'INR',
+      keyId: razorpayService.getKeyId(),
+      productName: summaryName,
+      quantity: totalQuantity,
+      customer: cleanCustomer,
       orderToken
     };
   }
@@ -208,13 +387,43 @@ class OrderService {
       state: (orderData?.customer?.state || customer?.state || gatewayPayment?.notes?.state || 'Tamil Nadu').trim(),
       pincode: (orderData?.customer?.pincode || customer?.pincode || gatewayPayment?.notes?.pincode || '600001').trim()
     };
-    const resolvedQty = parseInt(orderData?.quantity || quantity || gatewayPayment?.notes?.quantity || 1, 10);
+    const resolvedItems = Array.isArray(orderData?.items) ? orderData.items : [];
+    const resolvedCategory = orderData?.category || PRODUCT_CATEGORIES.YAAGAM;
+
+    let resolvedProductId = orderData?.productId || null;
+    let resolvedProductName = orderData?.productName || null;
+    let resolvedQty = parseInt(orderData?.quantity || quantity || gatewayPayment?.notes?.quantity || 1, 10);
+    let unitPriceInPaise = orderData?.unitPriceInPaise;
+    let subtotalInPaise = orderData?.subtotalInPaise;
+    let deliveryChargeInPaise = orderData?.deliveryChargeInPaise || 0;
+    let totalAmountInPaise = orderData?.totalAmountInPaise;
+
+    if (!resolvedProductId || !totalAmountInPaise) {
+      const product = await this.getActiveProduct(orderData?.productSlug);
+      if (!product) {
+        throw new Error('Associated product not found.');
+      }
+      resolvedProductId = product._id;
+      resolvedProductName = resolvedProductName || product.name;
+      unitPriceInPaise = product.priceInPaise;
+      subtotalInPaise = resolvedQty * unitPriceInPaise;
+      deliveryChargeInPaise = (product.deliveryChargeInPaise || 0) * resolvedQty;
+      totalAmountInPaise = subtotalInPaise + deliveryChargeInPaise;
+    } else if (subtotalInPaise === undefined || subtotalInPaise === null) {
+      subtotalInPaise = totalAmountInPaise - deliveryChargeInPaise;
+    }
+
+    // Strict gateway payment amount & status verification
+    if (gatewayPayment?.status && !['captured', 'authorized'].includes(gatewayPayment.status)) {
+      throw new Error(`Payment is not captured (status: ${gatewayPayment.status}).`);
+    }
+    if (typeof gatewayPayment?.amount === 'number' && gatewayPayment.amount !== totalAmountInPaise) {
+      throw new Error('Payment amount does not match the verified order total.');
+    }
+
     const resolvedSankalpam = (Array.isArray(orderData?.sankalpamDetails) && orderData.sankalpamDetails.length > 0)
       ? orderData.sankalpamDetails
       : (Array.isArray(sankalpamDetails) ? sankalpamDetails : []);
-    const product = await this.getActiveProduct(orderData?.productSlug);
-    const unitPriceInPaise = product.priceInPaise;
-    const totalAmountInPaise = resolvedQty * unitPriceInPaise;
 
     // 5. STORE IN DATABASE ONLY NOW (WHEN PAYMENT IS CONFIRMED AND DONE)
     if (!order) {
@@ -223,15 +432,17 @@ class OrderService {
         customer: resolvedCustomer,
         sankalpamDetails: resolvedSankalpam,
         customerId: orderData?.customerId || null,
-        productId: product._id,
-        productName: product.name,
+        productId: resolvedProductId,
+        productName: resolvedProductName || 'Sri Sankara TV Order',
+        category: resolvedCategory,
+        items: resolvedItems,
         quantity: resolvedQty,
         unitPriceInPaise,
-        subtotalInPaise: totalAmountInPaise,
-        deliveryChargeInPaise: 0,
+        subtotalInPaise,
+        deliveryChargeInPaise,
         discountInPaise: 0,
         totalAmountInPaise,
-        currency: product.currency || 'INR',
+        currency: orderData?.currency || 'INR',
         paymentStatus: PAYMENT_STATUS.PAID,
         orderStatus: ORDER_STATUS.PAID,
         razorpayOrderId,
@@ -240,7 +451,7 @@ class OrderService {
         timeline: [
           {
             status: ORDER_STATUS.CREATED,
-            note: `Order initiated for ${resolvedQty} box(es).`,
+            note: `Order initiated for ${resolvedQty} item(s).`,
             timestamp: new Date(),
             updatedBy: 'Customer'
           },
@@ -258,6 +469,10 @@ class OrderService {
       order.orderStatus = ORDER_STATUS.PAID;
       order.razorpayPaymentId = razorpayPaymentId;
       order.razorpaySignature = razorpaySignature;
+      if (!order.category) order.category = resolvedCategory;
+      if (resolvedItems.length > 0 && (!order.items || order.items.length === 0)) {
+        order.items = resolvedItems;
+      }
       if (resolvedSankalpam.length > 0 && (!order.sankalpamDetails || order.sankalpamDetails.length === 0)) {
         order.sankalpamDetails = resolvedSankalpam;
       }
@@ -276,6 +491,7 @@ class OrderService {
       internalPaymentId,
       orderId: order._id,
       orderNumber: order.orderNumber,
+      category: order.category || resolvedCategory,
       razorpayOrderId,
       razorpayPaymentId,
       razorpaySignature,
@@ -338,6 +554,15 @@ class OrderService {
       console.error(`[OrderService] Error triggering Brevo emails: ${emailErr.message}`);
       order.notificationStatus.failureReason = emailErr.message;
       await order.save();
+    }
+
+    // 8b. Trigger MSG91 WhatsApp confirmation for Book orders (non-blocking)
+    try {
+      if (order.category === PRODUCT_CATEGORIES.BOOKS) {
+        await msg91Service.sendBookOrderConfirmation(order);
+      }
+    } catch (waErr) {
+      console.warn(`[OrderService] WhatsApp notification error: ${waErr.message}`);
     }
 
     return order;
@@ -474,6 +699,9 @@ class OrderService {
   }
 
   async createManualOrder({
+    category,
+    productId,
+    items,
     customerName,
     customerPhone,
     customerEmail,
@@ -508,15 +736,55 @@ class OrderService {
 
     const cleanPhone = this.normalizePhone(customerPhone);
     const cleanEmail = customerEmail ? customerEmail.trim().toLowerCase() : `${cleanPhone}@srisankara.shop`;
-    const qty = parseInt(quantity, 10) || 1;
-    const totalAmountInPaise = Math.round((parseFloat(amountInRupees) || 2500) * 100);
-    const unitPriceInPaise = Math.round(totalAmountInPaise / qty);
+    const requestedCategory = ['yaagam', 'books', 'pooja_box'].includes(String(category || '').toLowerCase())
+      ? String(category).toLowerCase()
+      : PRODUCT_CATEGORIES.YAAGAM;
 
-    // 2. Resolve Active Product
-    const product = await this.getActiveProduct();
+    // 2. Resolve selected Product (specific productId > category active product > default Yaagam product)
+    let product = null;
+    if (productId) {
+      product = await Product.findById(productId);
+      if (!product) {
+        throw new Error('Selected product not found in database.');
+      }
+    } else if (Array.isArray(items) && items.length > 0 && items[0]?.productId) {
+      product = await Product.findById(items[0].productId);
+    }
+    if (!product) {
+      product = await Product.findOne({ category: requestedCategory, isActive: true }).sort({ sortOrder: 1 })
+        || await this.getActiveProduct();
+    }
     if (!product) {
       throw new Error('Active product not found in database.');
     }
+
+    const resolvedCategory = product.category || requestedCategory;
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const parsedAmount = parseFloat(amountInRupees);
+    const fallbackTotal = ((product.priceInPaise || 0) + (product.deliveryChargeInPaise || 0)) * qty;
+    const totalAmountInPaise = Number.isFinite(parsedAmount) && parsedAmount >= 0
+      ? Math.round(parsedAmount * 100)
+      : fallbackTotal;
+    const unitPriceInPaise = Math.round(totalAmountInPaise / qty);
+    const deliveryChargeInPaise = resolvedCategory === PRODUCT_CATEGORIES.BOOKS
+      ? (product.deliveryChargeInPaise || 0) * qty
+      : 0;
+    const subtotalInPaise = Math.max(0, totalAmountInPaise - deliveryChargeInPaise);
+
+    const orderItems = [{
+      productId: product._id,
+      sku: product.sku || '',
+      title: product.name,
+      category: resolvedCategory,
+      quantity: qty,
+      unitPriceInPaise: resolvedCategory === PRODUCT_CATEGORIES.BOOKS
+        ? (product.priceInPaise || unitPriceInPaise)
+        : unitPriceInPaise,
+      deliveryChargeInPaise: resolvedCategory === PRODUCT_CATEGORIES.BOOKS
+        ? (product.deliveryChargeInPaise || 0)
+        : 0,
+      lineTotalInPaise: totalAmountInPaise
+    }];
 
     // 3. Upsert Customer with Password
     let customer = await Customer.findOne({
@@ -590,14 +858,16 @@ class OrderService {
         state: (state || 'Tamil Nadu').trim(),
         pincode: pincode.trim()
       },
-      sankalpamDetails: cleanSankalpamDetails,
+      sankalpamDetails: resolvedCategory === PRODUCT_CATEGORIES.YAAGAM ? cleanSankalpamDetails : [],
       customerId: customer._id,
       productId: product._id,
       productName: product.name,
+      category: resolvedCategory,
+      items: orderItems,
       quantity: qty,
       unitPriceInPaise,
-      subtotalInPaise: totalAmountInPaise,
-      deliveryChargeInPaise: 0,
+      subtotalInPaise,
+      deliveryChargeInPaise,
       discountInPaise: 0,
       totalAmountInPaise,
       currency: 'INR',
@@ -628,6 +898,7 @@ class OrderService {
       internalPaymentId,
       orderId: order._id,
       orderNumber: order.orderNumber,
+      category: resolvedCategory,
       razorpayOrderId: manualOrderId,
       razorpayPaymentId: manualPaymentId,
       amountInPaise: totalAmountInPaise,
@@ -656,6 +927,15 @@ class OrderService {
       console.warn('[OrderService] Email error on manual order creation:', emailErr.message);
     }
 
+    // 8b. MSG91 WhatsApp confirmation for manual Book orders
+    try {
+      if (order.category === PRODUCT_CATEGORIES.BOOKS) {
+        await msg91Service.sendBookOrderConfirmation(order);
+      }
+    } catch (waErr) {
+      console.warn('[OrderService] WhatsApp error on manual order creation:', waErr.message);
+    }
+
     // 9. Audit Log
     try {
       if (adminUser) {
@@ -663,10 +943,13 @@ class OrderService {
           adminUserId: adminUser._id,
           adminEmail: adminUser.email,
           action: 'CREATE_MANUAL_ORDER',
-          targetModel: 'Order',
-          targetId: order._id,
-          details: {
+          resourceType: 'ORDER',
+          resourceId: order._id.toString(),
+          changes: {
             orderNumber: order.orderNumber,
+            category: resolvedCategory,
+            productName: product.name,
+            quantity: qty,
             customerName: customer.name,
             customerPhone: customer.phone,
             amountInRupees: totalAmountInPaise / 100,

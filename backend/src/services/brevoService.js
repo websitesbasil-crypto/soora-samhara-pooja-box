@@ -27,7 +27,28 @@ class BrevoService {
   }
 
   formatINR(paise) {
-    return `₹${(paise / 100).toLocaleString('en-IN')}`;
+    return `₹${((paise || 0) / 100).toLocaleString('en-IN')}`;
+  }
+
+  escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  buildItemsHtml(order) {
+    if (!Array.isArray(order.items) || order.items.length === 0) {
+      return `<li>${this.escapeHtml(order.productName)} &times; ${order.quantity}</li>`;
+    }
+    return order.items
+      .map(
+        (it) =>
+          `<li style="margin-bottom: 6px;"><strong>${this.escapeHtml(it.title)}</strong> &times; ${it.quantity} &mdash; ${this.formatINR((it.unitPriceInPaise || 0) * (it.quantity || 1))}${(it.deliveryChargeInPaise || 0) > 0 ? ` (+ ${this.formatINR(it.deliveryChargeInPaise * it.quantity)} delivery)` : ' (Free delivery)'}</li>`
+      )
+      .join('');
   }
 
   async sendEmail({ toEmail, toName, subject, htmlContent, templateType, order = null }) {
@@ -123,26 +144,68 @@ class BrevoService {
       return null;
     }
 
-    const subject = `Order Confirmed: Sri Sankara TV Maha Sudarshana Yaagam (${order.orderNumber})`;
-    const htmlContent = `
+    const isBooks = order.category === 'books';
+    const esc = (v) => this.escapeHtml(v);
+
+    const subject = isBooks
+      ? `Order Confirmed: 1000 Namangal 1000 Kathaigal Books (${order.orderNumber})`
+      : `Order Confirmed: Sri Sankara TV Maha Sudarshana Yaagam (${order.orderNumber})`;
+
+    const htmlContent = isBooks
+      ? `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #2A1610; line-height: 1.6; border: 1px solid #E4D6BA; border-radius: 6px; overflow: hidden;">
+        <div style="background-color: #34070B; color: #FCF7EE; padding: 24px; text-align: center;">
+          <h1 style="color: #E6CD91; margin: 0; font-size: 24px;">Sri Sankara TV</h1>
+          <p style="margin: 8px 0 0; color: #F4E8D0; font-size: 14px;">1000 நாமங்கள் 1000 கதைகள் · ஸ்ரீ விஷ்ணு சஹஸ்ரநாமம்</p>
+        </div>
+        <div style="padding: 24px; background-color: #FCF7EE;">
+          <h2 style="color: #6E1218; margin-top: 0;">Namaskaram ${esc(order.customer.name)},</h2>
+          <p>Thank you for ordering <strong>1000 Namangal 1000 Kathaigal</strong> from Sri Sankara TV. Your payment of <strong>${this.formatINR(order.totalAmountInPaise)}</strong> has been verified and confirmed.</p>
+
+          <div style="background: #FFFFFF; border: 1px solid #E4D6BA; padding: 18px; border-radius: 4px; margin: 20px 0;">
+            <p style="margin: 0 0 10px;"><strong>Order Number:</strong> ${esc(order.orderNumber)}</p>
+            <p style="margin: 0 0 8px;"><strong>Books Ordered (${order.quantity} item${order.quantity === 1 ? '' : 's'}):</strong></p>
+            <ul style="margin: 0 0 12px; padding-left: 18px; font-size: 14px;">
+              ${this.buildItemsHtml(order)}
+            </ul>
+            <p style="margin: 0 0 6px;"><strong>Subtotal:</strong> ${this.formatINR(order.subtotalInPaise ?? (order.totalAmountInPaise - (order.deliveryChargeInPaise || 0)))}</p>
+            <p style="margin: 0 0 6px;"><strong>Delivery:</strong> ${(order.deliveryChargeInPaise || 0) === 0 ? 'Free' : this.formatINR(order.deliveryChargeInPaise)}</p>
+            <p style="margin: 0 0 10px;"><strong>Total Paid:</strong> ${this.formatINR(order.totalAmountInPaise)}</p>
+            <p style="margin: 0 0 10px;"><strong>Payment Status:</strong> <span style="color: #16A34A; font-weight: bold;">PAID</span></p>
+            <p style="margin: 0;"><strong>Delivery To:</strong><br/>
+              ${esc(order.customer.name)}<br/>
+              ${esc(order.customer.address)}, ${esc(order.customer.city)}, ${esc(order.customer.state)} - ${esc(order.customer.pincode)}<br/>
+              Phone: ${esc(order.customer.phone)}
+            </p>
+          </div>
+
+          <p>Your books will be carefully packed and dispatched to your delivery address. You will receive another email with tracking details once dispatched.</p>
+          <p style="margin-top: 24px; font-size: 14px; color: #695042;">With warm regards,<br/><strong>Sri Sankara TV</strong></p>
+        </div>
+        <div style="background-color: #34070B; color: #E6CD91; text-align: center; padding: 16px; font-size: 12px;">
+          Sri Sankara TV · 1000 Namangal 1000 Kathaigal
+        </div>
+      </div>
+    `
+      : `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #2B1B18; line-height: 1.6; border: 1px solid #E4D6BA; border-radius: 6px; overflow: hidden;">
         <div style="background-color: #2F0A12; color: #F6EBD6; padding: 24px; text-align: center;">
           <h1 style="color: #E4B655; margin: 0; font-size: 24px;">Sri Sankara TV</h1>
           <p style="margin: 8px 0 0; color: #D8C3A5; font-size: 14px;">மஹா சுதர்சன யாகம் 2026</p>
         </div>
         <div style="padding: 24px; background-color: #FAF4E8;">
-          <h2 style="color: #4A0F1B; margin-top: 0;">Namaskaram ${order.customer.name},</h2>
+          <h2 style="color: #4A0F1B; margin-top: 0;">Namaskaram ${esc(order.customer.name)},</h2>
           <p>Thank you for reserving the blessed <strong>Maha Sudarshana Yaagam 2026</strong>. Your payment of <strong>${this.formatINR(order.totalAmountInPaise)}</strong> has been verified and confirmed.</p>
           
           <div style="background: #FFFFFF; border: 1px solid #E4D6BA; padding: 18px; border-radius: 4px; margin: 20px 0;">
-            <p style="margin: 0 0 10px;"><strong>Order Number:</strong> ${order.orderNumber}</p>
+            <p style="margin: 0 0 10px;"><strong>Order Number:</strong> ${esc(order.orderNumber)}</p>
             <p style="margin: 0 0 10px;"><strong>Quantity:</strong> ${order.quantity} box(es)</p>
             <p style="margin: 0 0 10px;"><strong>Amount Paid:</strong> ${this.formatINR(order.totalAmountInPaise)}</p>
             <p style="margin: 0 0 10px;"><strong>Payment Status:</strong> <span style="color: #16A34A; font-weight: bold;">PAID</span></p>
             <p style="margin: 0;"><strong>Delivery To:</strong><br/>
-              ${order.customer.name}<br/>
-              ${order.customer.address}, ${order.customer.city}, ${order.customer.state} - ${order.customer.pincode}<br/>
-              Phone: ${order.customer.phone}
+              ${esc(order.customer.name)}<br/>
+              ${esc(order.customer.address)}, ${esc(order.customer.city)}, ${esc(order.customer.state)} - ${esc(order.customer.pincode)}<br/>
+              Phone: ${esc(order.customer.phone)}
             </p>
           </div>
 
@@ -169,20 +232,29 @@ class BrevoService {
   async sendAdminNewOrderAlert(order) {
     if (!this.adminNotificationEmail) return null;
 
-    const subject = `[NEW ORDER] ${order.orderNumber} - ${order.quantity} box(es) - ${this.formatINR(order.totalAmountInPaise)}`;
+    const isBooks = order.category === 'books';
+    const esc = (v) => this.escapeHtml(v);
+    const adminBaseUrl = process.env.ADMIN_URL || process.env.SUPER_ADMIN_URL || 'http://localhost:5174';
+
+    const subject = isBooks
+      ? `[NEW BOOK ORDER] ${order.orderNumber} - ${order.quantity} item(s) - ${this.formatINR(order.totalAmountInPaise)}`
+      : `[NEW ORDER] ${order.orderNumber} - ${order.quantity} box(es) - ${this.formatINR(order.totalAmountInPaise)}`;
+
     const htmlContent = `
       <div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
-        <h2 style="color: #4A0F1B;">New Verified Order Received</h2>
-        <p>A new order has been paid and verified for the Maha Sudarshana Yaagam 2026.</p>
+        <h2 style="color: #4A0F1B;">${isBooks ? 'New Verified Book Order Received' : 'New Verified Order Received'}</h2>
+        <p>${isBooks ? 'A new order has been paid and verified for 1000 Namangal 1000 Kathaigal Books.' : 'A new order has been paid and verified for the Maha Sudarshana Yaagam 2026.'}</p>
         <ul>
-          <li><strong>Order Number:</strong> ${order.orderNumber}</li>
-          <li><strong>Customer:</strong> ${order.customer.name} (${order.customer.phone})</li>
+          <li><strong>Order Number:</strong> ${esc(order.orderNumber)}</li>
+          <li><strong>Category:</strong> ${esc((order.category || 'yaagam').toUpperCase())}</li>
+          <li><strong>Customer:</strong> ${esc(order.customer.name)} (${esc(order.customer.phone)})</li>
           <li><strong>Quantity:</strong> ${order.quantity}</li>
           <li><strong>Total Amount:</strong> ${this.formatINR(order.totalAmountInPaise)}</li>
-          <li><strong>City & State:</strong> ${order.customer.city}, ${order.customer.state}</li>
-          <li><strong>Razorpay Payment ID:</strong> ${order.razorpayPaymentId || 'N/A'}</li>
+          <li><strong>City & State:</strong> ${esc(order.customer.city)}, ${esc(order.customer.state)}</li>
+          <li><strong>Razorpay Payment ID:</strong> ${esc(order.razorpayPaymentId || 'N/A')}</li>
         </ul>
-        <p><a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/admin/orders/${order._id}">View Order in Admin Dashboard</a></p>
+        ${isBooks ? `<p><strong>Items Ordered:</strong></p><ul>${this.buildItemsHtml(order)}</ul>` : ''}
+        <p><a href="${adminBaseUrl}/admin/orders/${order._id}">View Order in Admin Dashboard</a></p>
       </div>
     `;
 
@@ -199,13 +271,16 @@ class BrevoService {
   async sendOrderStatusUpdate(order) {
     if (!order.customer.email) return null;
 
-    const subject = `Order Update: Sri Sankara TV Pooja Box (${order.orderNumber}) is ${order.orderStatus}`;
+    const isBooks = order.category === 'books';
+    const esc = (v) => this.escapeHtml(v);
+    const label = isBooks ? '1000 Namangal 1000 Kathaigal Books' : 'Sri Sankara TV Maha Sudarshana Yaagam';
+    const subject = `Order Update: ${label} (${order.orderNumber}) is ${order.orderStatus}`;
     const htmlContent = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #E4D6BA;">
         <h2 style="color: #4A0F1B;">Order Status Update</h2>
-        <p>Namaskaram ${order.customer.name},</p>
-        <p>Your order <strong>${order.orderNumber}</strong> has been updated to: <strong>${order.orderStatus}</strong>.</p>
-        ${order.tracking?.trackingNumber ? `<p><strong>Tracking Number:</strong> ${order.tracking.trackingNumber} (${order.tracking.carrier || 'Postal/Courier'})</p>` : ''}
+        <p>Namaskaram ${esc(order.customer.name)},</p>
+        <p>Your order <strong>${esc(order.orderNumber)}</strong> has been updated to: <strong>${esc(order.orderStatus)}</strong>.</p>
+        ${order.tracking?.trackingNumber ? `<p><strong>Tracking Number:</strong> ${esc(order.tracking.trackingNumber)} (${esc(order.tracking.carrier || 'Postal/Courier')})</p>` : ''}
         <p>Thank you for your devotion and patience.</p>
         <p>Sri Sankara TV</p>
       </div>

@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import { useCategoryFilter } from '../context/CategoryFilterContext';
 import StatCard from '../components/molecules/StatCard';
+import ExportOrdersModal from '../components/molecules/ExportOrdersModal';
 import Badge from '../components/atoms/Badge';
 import Button from '../components/atoms/Button';
 import {
@@ -17,13 +19,15 @@ import {
 } from 'lucide-react';
 
 export const DashboardPage = () => {
+  const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   const fetchDashboard = async () => {
     try {
       setLoading(true);
-      const res = await adminService.getDashboard();
+      const res = await adminService.getDashboard(activeCategory);
       if (res.success && res.data) {
         setData(res.data);
       }
@@ -36,21 +40,10 @@ export const DashboardPage = () => {
 
   useEffect(() => {
     fetchDashboard();
-  }, []);
+  }, [activeCategory]);
 
-  const handleExportCSV = async () => {
-    try {
-      const blob = await adminService.exportOrdersCSV();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `sri_sankara_orders_${Date.now()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch (err) {
-      alert('Failed to export CSV: ' + err.message);
-    }
+  const handleExportCSV = () => {
+    setIsExportModalOpen(true);
   };
 
   if (loading) {
@@ -65,8 +58,13 @@ export const DashboardPage = () => {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem' }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', color: '#4A0F1B', fontSize: '1.85rem', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             Super Admin Executive Dashboard
+            {isFiltered && (
+              <span style={{ fontSize: '0.78rem', fontFamily: 'inherit', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#4A0F1B', color: '#FFFFFF' }}>
+                {categoryLabel}
+              </span>
+            )}
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: 4 }}>
             High-level metrics for verified revenue, Razorpay gateway health, and order fulfillment.
@@ -219,6 +217,12 @@ export const DashboardPage = () => {
           </table>
         </div>
       </div>
+
+      <ExportOrdersModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        defaultCategory={activeCategory}
+      />
     </div>
   );
 };

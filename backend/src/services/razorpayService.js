@@ -78,7 +78,12 @@ class RazorpayService {
       return razorpayOrder;
     } catch (err) {
       console.error('[RazorpayService] Order creation error:', err);
-      throw new Error(`Razorpay order creation failed: ${err.message}`);
+      const detail =
+        err?.error?.description ||
+        err?.error?.reason ||
+        err?.message ||
+        (err?.statusCode ? `HTTP ${err.statusCode}` : 'Unknown gateway error');
+      throw new Error(`Razorpay order creation failed: ${detail}`);
     }
   }
 
