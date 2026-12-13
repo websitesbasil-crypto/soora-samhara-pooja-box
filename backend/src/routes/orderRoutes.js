@@ -26,7 +26,7 @@ const orderCreationLimiter = rateLimit({
 
 // Customer Public Endpoints
 router.post('/', orderCreationLimiter, optionalCustomerToken, createOrder);
-router.post('/cart', orderCreationLimiter, optionalCustomerToken, createCartOrder);
+router.post('/cart', orderCreationLimiter, verifyCustomerToken, createCartOrder);
 router.get('/customer/my-orders', getCustomerOrders);
 router.get('/:orderNumber/status', getOrderStatus);
 

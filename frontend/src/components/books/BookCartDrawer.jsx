@@ -5,6 +5,7 @@ import { useBookCart } from '../../context/BookCartContext';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { bookService } from '../../services/bookService';
 import { paymentService } from '../../services/paymentService';
+import { api } from '../../services/apiClient';
 
 const formatINR = (val) =>
   new Intl.NumberFormat('en-IN', {
@@ -15,7 +16,7 @@ const formatINR = (val) =>
 
 export const BookCartDrawer = () => {
   const navigate = useNavigate();
-  const { customer: authCustomer } = useCustomerAuth();
+  const { customer: authCustomer, isAuthenticated, openAuthModal } = useCustomerAuth();
   const { lines, count, subtotal, delivery, total, isOpen, setIsOpen, setQty, remove, clear, toast } = useBookCart();
 
   const [step, setStep] = useState('cart'); // 'cart' | 'checkout'
@@ -32,15 +33,50 @@ export const BookCartDrawer = () => {
   });
 
   useEffect(() => {
-    if (authCustomer) {
-      setForm((prev) => ({
-        ...prev,
-        name: prev.name || authCustomer.name || '',
-        phone: prev.phone || (authCustomer.phone || '').replace(/^\+91/, ''),
-        email: prev.email || authCustomer.email || ''
-      }));
+    if (!authCustomer) return;
+
+    const savedAddr = Array.isArray(authCustomer.addresses) && authCustomer.addresses.length > 0
+      ? authCustomer.addresses[authCustomer.addresses.length - 1]
+      : null;
+    const cleanPhone = (authCustomer.phone || '').replace(/^\+91/, '');
+
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || authCustomer.name || '',
+      phone: prev.phone || cleanPhone,
+      email: prev.email || authCustomer.email || '',
+      address: prev.address || savedAddr?.address || '',
+      city: prev.city || savedAddr?.city || '',
+      state: savedAddr?.state || prev.state || 'Tamil Nadu',
+      pincode: prev.pincode || savedAddr?.pincode || ''
+    }));
+
+    // If address isn't stored on the customer profile object, pull from their latest order
+    if (isOpen && !savedAddr?.address && (cleanPhone || authCustomer.email)) {
+      const qs = cleanPhone
+        ? `phone=${encodeURIComponent(cleanPhone)}`
+        : `email=${encodeURIComponent(authCustomer.email)}`;
+      api.get(`/orders/customer/my-orders?${qs}`)
+        .then((res) => {
+          const profile = res?.data?.customer;
+          const latestOrderCust = res?.data?.orders?.[0]?.customer;
+          const addr = latestOrderCust?.address || profile?.address || '';
+          const city = latestOrderCust?.city || profile?.city || '';
+          const state = latestOrderCust?.state || profile?.state || '';
+          const pincode = latestOrderCust?.pincode || profile?.pincode || '';
+          if (addr || city || pincode) {
+            setForm((prev) => ({
+              ...prev,
+              address: prev.address || addr,
+              city: prev.city || city,
+              state: prev.state || state || 'Tamil Nadu',
+              pincode: prev.pincode || pincode
+            }));
+          }
+        })
+        .catch(() => {});
     }
-  }, [authCustomer]);
+  }, [authCustomer, isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -61,6 +97,12 @@ export const BookCartDrawer = () => {
   const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!isAuthenticated) {
+      setError('Please sign in or create an account to complete your book order.');
+      openAuthModal('login');
+      return;
+    }
 
     const cleanPhone = form.phone.replace(/[\s-]/g, '').replace(/^\+91/, '');
     if (form.name.trim().length < 2) return setError('Please enter your full name.');
@@ -346,14 +388,33 @@ export const BookCartDrawer = () => {
 
                 <div style={{ marginTop: 14 }}>
                   {step === 'cart' ? (
-                    <button
-                      type="button"
-                      className="bk-btn bk-btn-maroon"
-                      style={{ width: '100%' }}
-                      onClick={() => setStep('checkout')}
-                    >
-                      Proceed to Checkout · {formatINR(total)}
-                    </button>
+                    isAuthenticated ? (
+                      <button
+                        type="button"
+                        className="bk-btn bk-btn-maroon"
+                        style={{ width: '100%' }}
+                        onClick={() => setStep('checkout')}
+                      >
+                        Proceed to Checkout · {formatINR(total)}
+                      </button>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        <div style={{ fontSize: '0.8rem', color: '#6E1218', textAlign: 'center', fontWeight: 600 }}>
+                          Sign in required to place your book order
+                        </div>
+                        <button
+                          type="button"
+                          className="bk-btn bk-btn-maroon"
+                          style={{ width: '100%' }}
+                          onClick={() => {
+                            setIsOpen(false);
+                            openAuthModal('login');
+                          }}
+                        >
+                          Sign In to Checkout · {formatINR(total)}
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <button
                       type="submit"

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { bookService } from '../services/bookService';
 import { useBookCart } from '../context/BookCartContext';
+import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { BookCartDrawer } from '../components/books/BookCartDrawer';
 import '../styles/books.css';
 
@@ -68,6 +69,16 @@ const BookImage = ({ src, alt, volumeLabel }) => {
 
 export const BooksPage = () => {
   const { add, buyNow, registerCatalog } = useBookCart();
+  const { isAuthenticated, openAuthModal } = useCustomerAuth();
+
+  const handleBuyNow = (book, qty = 1) => {
+    if (!isAuthenticated) {
+      add(book, qty, { silent: true });
+      openAuthModal('login');
+      return;
+    }
+    buyNow(book, qty);
+  };
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -142,7 +153,7 @@ export const BooksPage = () => {
                   <button
                     type="button"
                     className="bk-btn bk-btn-outline-light"
-                    onClick={() => buyNow(bundle, 1)}
+                    onClick={() => handleBuyNow(bundle, 1)}
                   >
                     <Zap size={16} /> Order Complete Set · {formatINR(bundle.priceInPaise)}
                   </button>
@@ -267,7 +278,7 @@ export const BooksPage = () => {
                         <button
                           type="button"
                           className="bk-btn bk-btn-maroon bk-btn-sm"
-                          onClick={() => buyNow(book, 1)}
+                          onClick={() => handleBuyNow(book, 1)}
                         >
                           Buy Now
                         </button>
@@ -339,7 +350,7 @@ export const BooksPage = () => {
                   <button
                     type="button"
                     className="bk-btn bk-btn-maroon"
-                    onClick={() => buyNow(featuredVol, 1)}
+                    onClick={() => handleBuyNow(featuredVol, 1)}
                   >
                     Buy Volume 6 · {formatINR(featuredVol.priceInPaise)}
                   </button>
@@ -409,7 +420,7 @@ export const BooksPage = () => {
                   <button
                     type="button"
                     className="bk-btn bk-btn-gold"
-                    onClick={() => buyNow(bundle, 1)}
+                    onClick={() => handleBuyNow(bundle, 1)}
                   >
                     <Zap size={16} /> Order Complete Set
                   </button>
