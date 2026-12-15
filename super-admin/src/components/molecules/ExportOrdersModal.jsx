@@ -77,9 +77,10 @@ export const ExportOrdersModal = ({
           <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: 8 }}>
             Category
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
             {[
               { value: 'all', label: 'All' },
+              { value: 'pooja_box', label: 'Pooja Box' },
               { value: 'yaagam', label: 'Yaagam' },
               { value: 'books', label: 'Books' }
             ].map((opt) => {

@@ -5,7 +5,7 @@ import Customer from '../models/Customer.js';
 import orderService from '../services/orderService.js';
 import brevoService from '../services/brevoService.js';
 import { ORDER_STATUS, PAYMENT_STATUS } from '../config/constants.js';
-import { buildCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
+import { buildOrderCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
 export const createCartOrder = async (req, res) => {
   try {
@@ -99,7 +99,7 @@ export const getAdminOrders = async (req, res) => {
   try {
     const { page = 1, limit = 20, search, orderStatus, paymentStatus, startDate, endDate, category } = req.query;
 
-    const query = { ...buildCategoryQuery(category) };
+    const query = { ...buildOrderCategoryQuery(category) };
 
     if (search) {
       const searchRegex = new RegExp(search.trim(), 'i');
@@ -133,7 +133,8 @@ export const getAdminOrders = async (req, res) => {
         if (!Number.isNaN(e.getTime())) dateQuery.$lte = e;
       }
       if (Object.keys(dateQuery).length > 0) {
-        query.createdAt = dateQuery;
+        query.$and = query.$and || [];
+        query.$and.push({ createdAt: dateQuery });
       }
     }
 
@@ -300,7 +301,7 @@ export const exportOrdersCSV = async (req, res) => {
   try {
     const categoryFilter = normalizeCategoryFilter(req.query.category);
     const { startDate, endDate } = req.query;
-    const categoryQuery = categoryFilter ? { category: categoryFilter } : {};
+    const categoryQuery = buildOrderCategoryQuery(categoryFilter);
     if (startDate || endDate) {
       const dateQuery = {};
       if (startDate) {
@@ -312,7 +313,8 @@ export const exportOrdersCSV = async (req, res) => {
         if (!Number.isNaN(e.getTime())) dateQuery.$lte = e;
       }
       if (Object.keys(dateQuery).length > 0) {
-        categoryQuery.createdAt = dateQuery;
+        categoryQuery.$and = categoryQuery.$and || [];
+        categoryQuery.$and.push({ createdAt: dateQuery });
       }
     }
     const orders = await Order.find({

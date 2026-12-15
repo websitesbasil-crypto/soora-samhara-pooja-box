@@ -1,15 +1,17 @@
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import { PAYMENT_STATUS, ORDER_STATUS } from '../config/constants.js';
-import { buildCategoryQuery } from '../utils/categoryFilter.js';
+import { buildOrderCategoryQuery, buildPaymentCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
 class AnalyticsService {
   async getDashboardSummary(categoryRaw) {
-    const categoryQuery = buildCategoryQuery(categoryRaw);
+    const normalized = normalizeCategoryFilter(categoryRaw);
+    const orderCategoryQuery = buildOrderCategoryQuery(categoryRaw);
+    const paymentCategoryQuery = buildPaymentCategoryQuery(categoryRaw);
 
     // 1. Total order metrics - strictly confirmed paid orders
     const totalOrders = await Order.countDocuments({
-      ...categoryQuery,
+      ...orderCategoryQuery,
       paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.REFUNDED] }
     });
     
@@ -17,7 +19,7 @@ class AnalyticsService {
     const revenueAgg = await Order.aggregate([
       {
         $match: {
-          ...categoryQuery,
+          ...orderCategoryQuery,
           paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED] }
         }
       },
@@ -35,15 +37,15 @@ class AnalyticsService {
 
     // 3. Payment counts
     const successfulPayments = await Payment.countDocuments({
-      ...categoryQuery,
+      ...paymentCategoryQuery,
       status: { $in: [PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.PAID] }
     });
     const pendingPayments = await Payment.countDocuments({
-      ...categoryQuery,
+      ...paymentCategoryQuery,
       status: PAYMENT_STATUS.PENDING
     });
     const failedPayments = await Payment.countDocuments({
-      ...categoryQuery,
+      ...paymentCategoryQuery,
       status: PAYMENT_STATUS.FAILED
     });
 
@@ -51,7 +53,7 @@ class AnalyticsService {
     const refundAgg = await Order.aggregate([
       {
         $match: {
-          ...categoryQuery,
+          ...orderCategoryQuery,
           'refund.isRefunded': true
         }
       },
@@ -66,7 +68,7 @@ class AnalyticsService {
 
     // 5. Order status breakdown
     const statusAgg = await Order.aggregate([
-      { $match: { ...categoryQuery } },
+      { $match: { ...orderCategoryQuery } },
       { $group: { _id: '$orderStatus', count: { $sum: 1 } } }
     ]);
     const statusCounts = {};
@@ -81,7 +83,7 @@ class AnalyticsService {
 
     // 6. Recent 10 verified paid orders
     const recentOrders = await Order.find({
-      ...categoryQuery,
+      ...orderCategoryQuery,
       paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.REFUNDED] }
     })
       .sort({ createdAt: -1 })
@@ -95,7 +97,7 @@ class AnalyticsService {
     const dailyTrends = await Order.aggregate([
       {
         $match: {
-          ...categoryQuery,
+          ...orderCategoryQuery,
           paymentStatus: { $in: [PAYMENT_STATUS.PAID, PAYMENT_STATUS.CAPTURED] },
           createdAt: { $gte: fourteenDaysAgo }
         }
@@ -112,7 +114,7 @@ class AnalyticsService {
     ]);
 
     return {
-      category: categoryQuery.category || 'all',
+      category: normalized || 'all',
       summary: {
         totalOrders,
         totalBoxesSold,

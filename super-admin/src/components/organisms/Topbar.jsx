@@ -1,11 +1,12 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCategoryFilter } from '../../context/CategoryFilterContext';
-import { LogOut, Menu, LayoutGrid, Flame, BookOpen } from 'lucide-react';
+import { LogOut, Menu, LayoutGrid, Flame, BookOpen, Package } from 'lucide-react';
 import { Button } from '../atoms/Button';
 
 const CATEGORY_ICONS = {
   all: LayoutGrid,
+  pooja_box: Package,
   yaagam: Flame,
   books: BookOpen
 };

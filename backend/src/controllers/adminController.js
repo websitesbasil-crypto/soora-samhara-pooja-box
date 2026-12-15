@@ -11,7 +11,7 @@ import Product from '../models/Product.js';
 import analyticsService from '../services/analyticsService.js';
 import brevoService from '../services/brevoService.js';
 import { ADMIN_ROLES, PAYMENT_STATUS } from '../config/constants.js';
-import { buildCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
+import { buildOrderCategoryQuery, buildProductCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
 export const login = async (req, res) => {
   try {
@@ -94,11 +94,12 @@ export const getCustomers = async (req, res) => {
 
     const normalizedCategory = normalizeCategoryFilter(category);
     if (normalizedCategory) {
+      const orderCatQuery = buildOrderCategoryQuery(normalizedCategory);
       const catCustomerIds = await Order.distinct('customerId', {
-        category: normalizedCategory,
+        ...orderCatQuery,
         customerId: { $ne: null }
       });
-      const catPhones = await Order.distinct('customer.phone', { category: normalizedCategory });
+      const catPhones = await Order.distinct('customer.phone', orderCatQuery);
       query.$and = query.$and || [];
       query.$and.push({
         $or: [
@@ -151,7 +152,7 @@ export const getEmailLogs = async (req, res) => {
 
     const normalizedCategory = normalizeCategoryFilter(category);
     if (normalizedCategory) {
-      const orderIds = await Order.distinct('_id', { category: normalizedCategory });
+      const orderIds = await Order.distinct('_id', buildOrderCategoryQuery(normalizedCategory));
       query.orderId = { $in: orderIds };
     }
 
@@ -368,7 +369,7 @@ export const getRefunds = async (req, res) => {
   try {
     const { page = 1, limit = 20, category } = req.query;
     const query = {
-      ...buildCategoryQuery(category),
+      ...buildOrderCategoryQuery(category),
       $or: [
         { 'refund.isRefunded': true },
         { paymentStatus: PAYMENT_STATUS.REFUNDED }
@@ -412,7 +413,7 @@ export const getRefunds = async (req, res) => {
 
 export const getContent = async (req, res) => {
   try {
-    const categoryQuery = buildCategoryQuery(req.query.category);
+    const categoryQuery = buildProductCategoryQuery(req.query.category);
     const product = await Product.findOne({ ...categoryQuery, isActive: true }).sort({ sortOrder: 1 })
       || await Product.findOne(categoryQuery).sort({ sortOrder: 1 });
     const products = await Product.find(categoryQuery).sort({ sortOrder: 1, createdAt: 1 });

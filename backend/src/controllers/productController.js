@@ -1,11 +1,11 @@
 import Product from '../models/Product.js';
 import AuditLog from '../models/AuditLog.js';
 import { DEFAULT_PRODUCT, PRODUCT_CATEGORIES } from '../config/constants.js';
-import { buildCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
+import { buildProductCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
 export const getPublicProductsByCategory = async (req, res) => {
   try {
-    const categoryQuery = buildCategoryQuery(req.query.category);
+    const categoryQuery = buildProductCategoryQuery(req.query.category);
     const products = await Product.find({ isActive: true, ...categoryQuery }).sort({ sortOrder: 1, createdAt: 1 });
     res.status(200).json({ success: true, data: products });
   } catch (err) {
@@ -63,7 +63,7 @@ export const getPublicProduct = async (req, res) => {
 
 export const getAdminProducts = async (req, res) => {
   try {
-    const categoryQuery = buildCategoryQuery(req.query.category);
+    const categoryQuery = buildProductCategoryQuery(req.query.category);
     const products = await Product.find(categoryQuery).sort({ sortOrder: 1, createdAt: -1 });
     res.status(200).json({ success: true, data: products });
   } catch (err) {

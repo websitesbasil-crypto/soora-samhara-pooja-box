@@ -28,8 +28,21 @@ import {
   Lock
 } from 'lucide-react';
 
+const ORDERS_FILTER_STORAGE_KEY = 'sri_sankara_orders_filters';
+
+const loadSavedOrderFilters = () => {
+  try {
+    const raw = sessionStorage.getItem(ORDERS_FILTER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
 export const OrdersPage = () => {
   const { activeCategory, categoryLabel, isFiltered } = useCategoryFilter();
+  const initialFilters = React.useMemo(() => loadSavedOrderFilters(), []);
+  const isFirstMountRef = React.useRef(true);
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [stats, setStats] = useState({
@@ -39,10 +52,10 @@ export const OrdersPage = () => {
     paidCount: 0,
     pendingCount: 0
   });
-  const [search, setSearch] = useState('');
-  const [orderStatus, setOrderStatus] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [search, setSearch] = useState(() => initialFilters.search || '');
+  const [orderStatus, setOrderStatus] = useState(() => initialFilters.orderStatus || '');
+  const [startDate, setStartDate] = useState(() => initialFilters.startDate || '');
+  const [endDate, setEndDate] = useState(() => initialFilters.endDate || '');
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -239,6 +252,14 @@ export const OrdersPage = () => {
         if (res.data.stats) {
           setStats(res.data.stats);
         }
+        try {
+          sessionStorage.setItem(
+            ORDERS_FILTER_STORAGE_KEY,
+            JSON.stringify({ search, orderStatus, startDate, endDate, page })
+          );
+        } catch {
+          // ignore storage errors
+        }
       }
     } catch (err) {
       console.error(err);
@@ -248,7 +269,17 @@ export const OrdersPage = () => {
   };
 
   useEffect(() => {
-    fetchOrders(1);
+    try {
+      sessionStorage.setItem(
+        ORDERS_FILTER_STORAGE_KEY,
+        JSON.stringify({ search, orderStatus, startDate, endDate, page: isFirstMountRef.current ? (initialFilters.page || 1) : 1 })
+      );
+    } catch {
+      // ignore
+    }
+    const targetPage = isFirstMountRef.current ? (initialFilters.page || 1) : 1;
+    isFirstMountRef.current = false;
+    fetchOrders(targetPage);
   }, [orderStatus, startDate, endDate, activeCategory]);
 
   const handleSearchSubmit = (e) => {
@@ -687,7 +718,8 @@ export const OrdersPage = () => {
               </div>
             </div>
 
-            {/* Sankalpam / Archana Family Members */}
+            {/* Sankalpam / Archana Family Members (Yaagam & Pooja Box only) */}
+            {selectedOrderForDetails.category !== 'books' && (
             <div style={{ marginBottom: 16, border: '1px solid #FDE68A', background: '#FFFDF5', borderRadius: 6, padding: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <h4 style={{ margin: 0, color: '#92400E', display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.98rem', fontWeight: 700 }}>
@@ -734,25 +766,63 @@ export const OrdersPage = () => {
                 </div>
               )}
             </div>
+            )}
 
             {/* Order Items & Quantities */}
             <div style={{ marginBottom: 16, border: '1px solid #e2e8f0', borderRadius: 6, padding: 12 }}>
               <h4 style={{ margin: '0 0 10px', color: '#1E293B', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Package size={16} color="#4A0F1B" /> Pooja Box Details
+                <Package size={16} color="#4A0F1B" />
+                {selectedOrderForDetails.category === 'books' ? 'Book Order Details' : 'Order Item Details'}
               </h4>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
-                <div>
-                  <strong>Sri Sankara TV – Maha Sudarshana Yaagam 2026</strong>
-                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Includes 6 Vibhuti packets, Murugan idol, Rudraksh, Chandan & Certificate</div>
+              {selectedOrderForDetails.category === 'books' && Array.isArray(selectedOrderForDetails.items) && selectedOrderForDetails.items.length > 0 ? (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {selectedOrderForDetails.items.map((item, idx) => (
+                    <div key={item.sku || idx} style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                          {item.sku ? `SKU: ${item.sku} · ` : ''}
+                          {(item.deliveryChargeInPaise || 0) > 0
+                            ? `Delivery: ₹${((item.deliveryChargeInPaise * item.quantity) / 100).toLocaleString('en-IN')}`
+                            : 'Free delivery'}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <strong>{item.quantity} × ₹{((item.unitPriceInPaise || 0) / 100).toLocaleString('en-IN')}</strong>
+                        <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                          ₹{((item.lineTotalInPaise || (item.unitPriceInPaise * item.quantity)) / 100).toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <strong>{selectedOrderForDetails.quantity} box(es)</strong>
-                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>₹2,500 / box</div>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
+                  <div>
+                    <strong>{selectedOrderForDetails.productName || 'Sri Sankara TV Order'}</strong>
+                    <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                      {selectedOrderForDetails.category === 'books'
+                        ? '1000 Namangal 1000 Kathaigal · Sri Sankara TV'
+                        : 'Sacred Yaagam / Pooja Box Reservation'}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong>{selectedOrderForDetails.quantity} {selectedOrderForDetails.category === 'books' ? 'item(s)' : 'box(es)'}</strong>
+                    <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                      ₹{((selectedOrderForDetails.unitPriceInPaise || 0) / 100).toLocaleString('en-IN')} / unit
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
+              {(selectedOrderForDetails.deliveryChargeInPaise || 0) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, fontSize: '0.85rem', color: '#64748B' }}>
+                  <span>Delivery Charge:</span>
+                  <span>₹{(selectedOrderForDetails.deliveryChargeInPaise / 100).toLocaleString('en-IN')}</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, fontWeight: 700, fontSize: '1rem', color: '#1E293B' }}>
-                <span>Total Offering Amount:</span>
-                <span style={{ color: '#4A0F1B' }}>₹{(selectedOrderForDetails.totalAmountInPaise / 100).toLocaleString('en-IN')}</span>
+                <span>Total Amount Paid:</span>
+                <span style={{ color: '#4A0F1B' }}>₹{((selectedOrderForDetails.totalAmountInPaise || 0) / 100).toLocaleString('en-IN')}</span>
               </div>
             </div>
 
@@ -784,7 +854,7 @@ export const OrdersPage = () => {
               <Button variant="secondary" onClick={() => setSelectedOrderForDetails(null)}>
                 Close
               </Button>
-              <Link to={`/admin/orders/${selectedOrderForDetails._id}`} className="admin-btn admin-btn-primary" style={{ textDecoration: 'none' }}>
+              <Link to={`/admin/orders/${selectedOrderForDetails._id}`} className="btn-admin btn-admin-primary" style={{ textDecoration: 'none' }}>
                 Manage Fulfillment
               </Link>
             </div>

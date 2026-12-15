@@ -179,26 +179,59 @@ export const OrderDetailsPage = () => {
         <div>
           {/* Order Snapshot Card */}
           <div className="admin-card">
-            <h3>Items & Pricing Snapshot</h3>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <div>
-                <strong>{order.productName}</strong>
-                <p style={{ fontSize: '0.85rem', color: '#64748B', margin: 0 }}>
-                  Blessed items from Arupadai temples + Thiruttani Yaagam
-                </p>
+            <h3>{order.category === 'books' ? 'Book Order Snapshot' : 'Items & Pricing Snapshot'}</h3>
+            {order.category === 'books' && Array.isArray(order.items) && order.items.length > 0 ? (
+              order.items.map((item, idx) => (
+                <div key={item.sku || idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <p style={{ fontSize: '0.82rem', color: '#64748B', margin: 0 }}>
+                      {item.sku ? `SKU: ${item.sku} · ` : ''}
+                      {(item.deliveryChargeInPaise || 0) > 0
+                        ? `Delivery: ₹${((item.deliveryChargeInPaise * item.quantity) / 100).toLocaleString('en-IN')}`
+                        : 'Free delivery'}
+                    </p>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span>{item.quantity} × ₹{((item.unitPriceInPaise || 0) / 100).toLocaleString('en-IN')}</span>
+                    <p style={{ fontWeight: 600, margin: 0 }}>
+                      ₹{(((item.unitPriceInPaise || 0) * item.quantity) / 100).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
+                <div>
+                  <strong>{order.productName}</strong>
+                  <p style={{ fontSize: '0.85rem', color: '#64748B', margin: 0 }}>
+                    {order.category === 'books'
+                      ? '1000 Namangal 1000 Kathaigal · Sri Sankara TV'
+                      : /sathru samhara/i.test(order.productName || '')
+                        ? 'Blessed items from Arupadai temples + Thiruttani Yaagam'
+                        : 'Maha Sudarshana Yaagam · Tirupathi'}
+                  </p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span>{order.quantity} × ₹{(order.unitPriceInPaise / 100).toLocaleString('en-IN')}</span>
+                  <p style={{ fontWeight: 600, margin: 0 }}>₹{(order.subtotalInPaise / 100).toLocaleString('en-IN')}</p>
+                </div>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <span>{order.quantity} × ₹{(order.unitPriceInPaise / 100).toLocaleString('en-IN')}</span>
-                <p style={{ fontWeight: 600, margin: 0 }}>₹{(order.subtotalInPaise / 100).toLocaleString('en-IN')}</p>
+            )}
+            {(order.deliveryChargeInPaise || 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontSize: '0.92rem', color: '#64748B' }}>
+                <span>Delivery Charge</span>
+                <span>₹{(order.deliveryChargeInPaise / 100).toLocaleString('en-IN')}</span>
               </div>
-            </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0', fontWeight: 700, fontSize: '1.1rem' }}>
               <span>Total Amount Paid</span>
               <span style={{ color: '#4A0F1B' }}>₹{(order.totalAmountInPaise / 100).toLocaleString('en-IN')}</span>
             </div>
           </div>
 
-          {/* Sankalpam / Archana Family Members */}
+          {/* Sankalpam / Archana Family Members (Yaagam & Pooja Box only) */}
+          {order.category !== 'books' && (
           <div className="admin-card" style={{ border: '1px solid #FDE68A', background: '#FFFDF5' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h3 style={{ margin: 0, color: '#92400E', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -249,6 +282,7 @@ export const OrderDetailsPage = () => {
               </div>
             )}
           </div>
+          )}
 
           {/* Devotee Info */}
           <div className="admin-card">

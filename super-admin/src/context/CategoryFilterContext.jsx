@@ -5,6 +5,7 @@ const STORAGE_KEY = 'sri_sankara_admin_category';
 
 export const CATEGORY_OPTIONS = [
   { value: 'all', label: 'All' },
+  { value: 'pooja_box', label: 'Pooja Box' },
   { value: 'yaagam', label: 'Yaagam' },
   { value: 'books', label: 'Books' }
 ];
