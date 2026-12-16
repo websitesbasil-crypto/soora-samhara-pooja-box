@@ -602,13 +602,22 @@ class OrderService {
     let order = await Order.findOne({ razorpayOrderId });
     
     if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      let isNewlyConfirmed = false;
       if (!order) {
         // Devotee paid but browser closed before verify endpoint finished.
         // Construct and save order as PAID from Razorpay verified notes
         const notes = paymentEntity.notes || {};
-        const product = await this.getActiveProduct();
-        const quantity = parseInt(notes.quantity || 1, 10);
-        const totalAmountInPaise = paymentEntity.amount || (quantity * product.priceInPaise);
+        const inferredCategory =
+          notes.category ||
+          (/1000\s*namangal|book/i.test(notes.productName || '') ? PRODUCT_CATEGORIES.BOOKS : PRODUCT_CATEGORIES.YAAGAM);
+
+        const product = inferredCategory === PRODUCT_CATEGORIES.BOOKS
+          ? (await Product.findOne({ category: PRODUCT_CATEGORIES.BOOKS, isActive: true }).sort({ sortOrder: 1 }) || await this.getActiveProduct())
+          : await this.getActiveProduct();
+
+        const quantity = Math.max(1, parseInt(notes.quantity || 1, 10) || 1);
+        const totalAmountInPaise = paymentEntity.amount || (quantity * (product?.priceInPaise || 250000));
+        const unitPriceInPaise = Math.round(totalAmountInPaise / quantity);
 
         order = new Order({
           orderNumber: notes.orderNumber || `SSK-2026-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
@@ -616,15 +625,16 @@ class OrderService {
             name: (notes.customerName || 'Devotee').trim(),
             phone: this.normalizePhone(notes.customerPhone || paymentEntity.contact || '9999999999'),
             email: (notes.customerEmail || paymentEntity.email || '').trim().toLowerCase(),
-            address: 'Verified via checkout',
+            address: notes.address || 'Verified via checkout',
             city: (notes.city || 'Chennai').trim(),
             state: (notes.state || 'Tamil Nadu').trim(),
             pincode: (notes.pincode || '600001').trim()
           },
           productId: product._id,
-          productName: product.name,
+          productName: notes.productName || product.name,
+          category: inferredCategory,
           quantity,
-          unitPriceInPaise: product.priceInPaise,
+          unitPriceInPaise,
           subtotalInPaise: totalAmountInPaise,
           deliveryChargeInPaise: 0,
           discountInPaise: 0,
@@ -644,6 +654,7 @@ class OrderService {
           ]
         });
         await order.save();
+        isNewlyConfirmed = true;
       }
 
       if (!payment) {
@@ -651,17 +662,19 @@ class OrderService {
           internalPaymentId: `PAY-${order.orderNumber}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
           orderId: order._id,
           orderNumber: order.orderNumber,
+          category: order.category || PRODUCT_CATEGORIES.YAAGAM,
           razorpayOrderId
         });
       }
 
       payment.razorpayPaymentId = razorpayPaymentId;
+      payment.category = order.category || payment.category || PRODUCT_CATEGORIES.YAAGAM;
       payment.amountInPaise = paymentEntity.amount || order.totalAmountInPaise;
       payment.status = PAYMENT_STATUS.CAPTURED;
       payment.method = paymentEntity.method;
       payment.bank = paymentEntity.bank;
       payment.vpa = paymentEntity.vpa;
-      payment.webhookEventIds.push(eventId);
+      if (eventId) payment.webhookEventIds.push(eventId);
       payment.verifiedAt = new Date();
       await payment.save();
 
@@ -676,10 +689,23 @@ class OrderService {
           updatedBy: 'RazorpayWebhook'
         });
         await order.save();
+        isNewlyConfirmed = true;
+      }
 
-        // Brevo email
-        await brevoService.sendOrderConfirmation(order);
-        await brevoService.sendAdminNewOrderAlert(order);
+      if (isNewlyConfirmed) {
+        try {
+          await brevoService.sendOrderConfirmation(order);
+          await brevoService.sendAdminNewOrderAlert(order);
+        } catch (emailErr) {
+          console.warn('[OrderService] Webhook email notification error:', emailErr.message);
+        }
+        try {
+          if (order.category === PRODUCT_CATEGORIES.BOOKS) {
+            await msg91Service.sendBookOrderConfirmation(order);
+          }
+        } catch (waErr) {
+          console.warn('[OrderService] Webhook WhatsApp notification error:', waErr.message);
+        }
       }
     } else if (eventType === 'payment.failed') {
       // Do not store abandoned or failed orders in the database
