@@ -1,5 +1,6 @@
 import orderService from '../services/orderService.js';
 import razorpayService from '../services/razorpayService.js';
+import razorpayRecoveryService from '../services/razorpayRecoveryService.js';
 import Payment from '../models/Payment.js';
 import Order from '../models/Order.js';
 import AuditLog from '../models/AuditLog.js';
@@ -233,5 +234,64 @@ export const refundPayment = async (req, res) => {
   } catch (err) {
     console.error('[PaymentController] Refund error details:', err.message, err.stack);
     res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const getMissingRazorpayPayments = async (req, res) => {
+  try {
+    const { from, to, category, scope, search } = req.query;
+    const data = await razorpayRecoveryService.listMissingCapturedPayments({
+      from,
+      to,
+      category,
+      scope,
+      search
+    });
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    console.error('[PaymentController] Missing payments error:', err);
+    res.status(err.statusCode || 500).json({
+      success: false,
+      message: err?.error?.description || err.message || 'Failed to fetch missing Razorpay payments'
+    });
+  }
+};
+
+export const recoverMissingRazorpayOrder = async (req, res) => {
+  try {
+    const {
+      razorpayPaymentId,
+      category,
+      productId,
+      customer,
+      quantity,
+      sankalpamDetails,
+      sendNotification,
+      adminNotes
+    } = req.body;
+
+    const result = await razorpayRecoveryService.recoverMissingOrder({
+      razorpayPaymentId,
+      category,
+      productId,
+      customer,
+      quantity,
+      sankalpamDetails,
+      sendNotification,
+      adminNotes,
+      adminUser: req.adminUser
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Order ${result.order.orderNumber} recovered and saved successfully.`,
+      data: result
+    });
+  } catch (err) {
+    console.error('[PaymentController] Recover order error:', err);
+    res.status(err.statusCode || 400).json({
+      success: false,
+      message: err?.error?.description || err.message || 'Failed to recover Razorpay order'
+    });
   }
 };

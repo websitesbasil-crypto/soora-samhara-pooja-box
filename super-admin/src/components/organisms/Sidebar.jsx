@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   Settings,
   ExternalLink,
-  MessageSquare
+  MessageSquare,
+  AlertCircle
 } from 'lucide-react';
 
 export const Sidebar = ({ mobileOpen, onCloseMobile }) => {
@@ -26,6 +27,9 @@ export const Sidebar = ({ mobileOpen, onCloseMobile }) => {
     { to: '/admin/products', label: 'Products & Pricing', icon: PackageCheck },
     { to: '/admin/customers', label: 'Customers', icon: Users },
     { to: '/admin/payments', label: 'Payments', icon: CreditCard },
+    ...(adminUser?.role !== 'support_admin'
+      ? [{ to: '/admin/razorpay-recovery', label: 'Razorpay Recovery', icon: AlertCircle }]
+      : []),
     { to: '/admin/refunds', label: 'Refunds', icon: RotateCcw },
     { to: '/admin/content', label: 'Website Content', icon: FileText },
     { to: '/admin/analytics', label: 'Revenue Analytics', icon: TrendingUp },

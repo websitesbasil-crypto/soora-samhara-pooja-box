@@ -9,6 +9,7 @@ import InquiriesPage from '../pages/InquiriesPage';
 import ProductsPage from '../pages/ProductsPage';
 import CustomersPage from '../pages/CustomersPage';
 import PaymentsPage from '../pages/PaymentsPage';
+import RazorpayRecoveryPage from '../pages/RazorpayRecoveryPage';
 import RefundsPage from '../pages/RefundsPage';
 import ContentPage from '../pages/ContentPage';
 import AnalyticsPage from '../pages/AnalyticsPage';
@@ -31,6 +32,7 @@ export default function AdminRoutes() {
         <Route path="products" element={<ProductsPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="payments" element={<PaymentsPage />} />
+        <Route path="razorpay-recovery" element={<RazorpayRecoveryPage />} />
         <Route path="refunds" element={<RefundsPage />} />
         <Route path="content" element={<ContentPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />

@@ -48,6 +48,12 @@ export const adminService = {
   getPayments: async (params = {}) => {
     return api.get(`/payments/admin/list${buildQuery(params)}`);
   },
+  getMissingRazorpayPayments: async (params = {}) => {
+    return api.get(`/payments/admin/missing${buildQuery(params)}`);
+  },
+  recoverMissingRazorpayOrder: async (data) => {
+    return api.post('/payments/admin/recover-order', data);
+  },
   reconcilePayment: async (id) => api.post(`/payments/admin/${id}/reconcile`),
   refundPayment: async (id, data) => api.post(`/payments/admin/${id}/refund`, data),
   getRefunds: async (params = {}) => {
