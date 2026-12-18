@@ -354,9 +354,6 @@ export const UpdateOrderDetailsPage = () => {
                   </strong>
                 </div>
                 <div className="recovery-actions" style={{ justifyContent: 'center' }}>
-                  <Link to="/orders/track" className="btn">
-                    Track My Order
-                  </Link>
                   <Link to={buildContactUrl()} className="btn alt">
                     <HelpCircle size={16} /> Need Changes? Contact Us
                   </Link>
