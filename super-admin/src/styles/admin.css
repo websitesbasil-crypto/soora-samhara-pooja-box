@@ -289,3 +289,23 @@ a {
     width: 100%;
   }
 }
+
+@media (max-width: 640px) {
+  .admin-topbar {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .admin-content {
+    padding: 14px;
+  }
+  .admin-card {
+    padding: 14px;
+    margin-bottom: 16px;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+}

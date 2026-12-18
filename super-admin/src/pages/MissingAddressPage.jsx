@@ -420,7 +420,7 @@ export const MissingAddressPage = () => {
       </div>
 
       {/* Live Statistics Strip */}
-      <div className="stats-grid" style={{ marginBottom: 16 }}>
+      <div className="stat-grid" style={{ marginBottom: 16 }}>
         <StatCard
           label="Total Affected (16 Dec+)"
           value={summary.totalAffected}

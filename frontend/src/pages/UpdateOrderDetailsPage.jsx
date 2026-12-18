@@ -227,12 +227,12 @@ export const UpdateOrderDetailsPage = () => {
   };
 
   return (
-    <div className="band" style={{ paddingTop: 'calc(28px + 1.5vw)', paddingBottom: 72, minHeight: '82vh' }}>
-      <div className="wrap" style={{ maxWidth: 680, margin: '0 auto' }}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
+    <div className="band recovery-band">
+      <div className="wrap recovery-wrap">
+        <div className="recovery-header">
           <span style={{
             display: 'inline-block',
-            fontSize: '0.78rem',
+            fontSize: '0.76rem',
             letterSpacing: '0.1em',
             textTransform: 'uppercase',
             color: 'var(--gold-bright, #D6A342)',
@@ -248,19 +248,19 @@ export const UpdateOrderDetailsPage = () => {
         </div>
 
         {loading && (
-          <div className="card" style={{ textAlign: 'center', padding: 40 }}>
+          <div className="recovery-card" style={{ textAlign: 'center', padding: 40 }}>
             <Loader2 size={28} style={{ animation: 'spin 1s linear infinite', margin: '0 auto 12px', color: 'var(--gold)' }} />
             <p style={{ margin: 0, color: 'var(--muted)' }}>Loading your order details...</p>
           </div>
         )}
 
         {!loading && loadError && (
-          <div className="card" style={{ textAlign: 'center', padding: 32, borderColor: '#FCA5A5' }}>
+          <div className="recovery-card" style={{ textAlign: 'center', borderColor: '#FCA5A5' }}>
             <AlertTriangle size={36} color="#DC2626" style={{ margin: '0 auto 12px' }} />
-            <h3 style={{ color: 'var(--head)', marginTop: 0 }}>Unable to Open Link</h3>
+            <h3 style={{ color: 'var(--head)', marginTop: 0, marginBottom: 8 }}>Unable to Open Link</h3>
             <p style={{ color: 'var(--muted)', lineHeight: 1.6 }}>{loadError}</p>
             <div style={{ marginTop: 20 }}>
-              <Link to="/contact#inquiry-form" className="btn">
+              <Link to="/contact#inquiry-form" className="btn" style={{ width: '100%', maxWidth: 320 }}>
                 Contact Sri Sankara TV Support
               </Link>
             </div>
@@ -270,9 +270,9 @@ export const UpdateOrderDetailsPage = () => {
         {!loading && !loadError && orderInfo && (
           <>
             {/* Paid Order Summary Card */}
-            <div className="card" style={{ marginBottom: 20, background: 'rgba(228, 182, 85, 0.06)', border: '1px solid rgba(228, 182, 85, 0.35)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
-                <div>
+            <div className="recovery-card recovery-summary-card">
+              <div className="recovery-summary-top">
+                <div style={{ minWidth: 0 }}>
                   <span style={{ fontSize: '0.74rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                     {orderInfo.mode === 'razorpay_recovery' ? 'Payment Reference' : 'Order Reference'}
                   </span>
@@ -283,27 +283,27 @@ export const UpdateOrderDetailsPage = () => {
                     <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Payment ID: {orderInfo.razorpayPaymentId}</div>
                   )}
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div className="recovery-summary-price">
                   <span style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
                     background: '#DCFCE7',
                     color: '#166534',
-                    fontSize: '0.76rem',
+                    fontSize: '0.74rem',
                     fontWeight: 700,
                     padding: '4px 10px',
                     borderRadius: 12
                   }}>
                     <ShieldCheck size={14} /> PAYMENT CONFIRMED
                   </span>
-                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--head)', marginTop: 4 }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--head)', marginTop: 4 }}>
                     ₹{Number(orderInfo.totalAmountInRupees || 0).toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, paddingTop: 14 }}>
+              <div className="recovery-summary-grid">
                 <div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block' }}>Devotee Name</span>
                   <strong style={{ color: 'var(--head)' }}>{orderInfo.customer?.name}</strong>
@@ -331,50 +331,51 @@ export const UpdateOrderDetailsPage = () => {
 
             {/* Completed / Already Saved State */}
             {(completedResult || orderInfo.alreadyCompleted) ? (
-              <div className="card" style={{ textAlign: 'center', padding: 32, border: '1px solid #86EFAC', background: 'rgba(22, 163, 74, 0.06)' }}>
+              <div className="recovery-card" style={{ textAlign: 'center', border: '1px solid #86EFAC' }}>
                 <CheckCircle2 size={44} color="#16A34A" style={{ margin: '0 auto 12px' }} />
-                <h3 style={{ color: 'var(--head)', marginTop: 0 }}>
+                <h3 style={{ color: 'var(--head)', marginTop: 0, marginBottom: 8 }}>
                   {completedResult ? 'Delivery Details Saved Successfully' : 'Delivery Details Already Confirmed'}
                 </h3>
                 <p style={{ color: 'var(--muted)', maxWidth: '46ch', margin: '0 auto 18px', lineHeight: 1.6 }}>
                   Thank you! Your delivery address for <strong>{completedResult?.orderNumber || orderInfo.orderNumber}</strong> is recorded with Sri Sankara TV.
                 </p>
                 <div style={{
-                  background: 'var(--surface)',
+                  background: 'rgba(27, 6, 9, 0.55)',
                   border: '1px solid var(--line)',
                   borderRadius: 6,
                   padding: 16,
                   textAlign: 'left',
-                  maxWidth: 480,
-                  margin: '0 auto 20px',
-                  fontSize: '0.9rem'
+                  marginBottom: 20,
+                  fontSize: '0.92rem'
                 }}>
                   <div style={{ fontSize: '0.75rem', color: 'var(--muted)', textTransform: 'uppercase' }}>Confirmed Delivery Address</div>
                   <strong style={{ color: 'var(--head)', display: 'block', marginTop: 4 }}>
                     {(completedResult?.customer?.address || orderInfo.customer?.address)}, {(completedResult?.customer?.city || orderInfo.customer?.city)}, {(completedResult?.customer?.state || orderInfo.customer?.state)} - {(completedResult?.customer?.pincode || orderInfo.customer?.pincode)}
                   </strong>
                 </div>
-                <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-                  <Link to={`/orders/track`} className="btn">
+                <div className="recovery-actions" style={{ justifyContent: 'center' }}>
+                  <Link to="/orders/track" className="btn">
                     Track My Order
                   </Link>
                   <Link to={buildContactUrl()} className="btn alt">
-                    <HelpCircle size={16} style={{ marginRight: 6 }} /> Need Changes? Contact Us
+                    <HelpCircle size={16} /> Need Changes? Contact Us
                   </Link>
                 </div>
               </div>
             ) : (
               /* Active Self-Service Form */
-              <form className="card" onSubmit={handleSubmit} noValidate>
-                <h3 style={{ marginTop: 0, color: 'var(--head)', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <MapPin size={18} /> Complete Delivery Address <span style={{ color: '#DC2626' }}>*</span>
-                </h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--muted)', marginTop: 2, marginBottom: 14 }}>
-                  Enter your complete postal address (Door/Flat No., Street, Area, City, State &amp; PIN code) for dispatch.
-                </p>
+              <form className="card recovery-form-card" onSubmit={handleSubmit} noValidate>
+                <div>
+                  <h3 style={{ margin: 0, color: 'var(--head)', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <MapPin size={18} /> Complete Delivery Address <span style={{ color: '#DC2626' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--muted)', marginTop: 4 }}>
+                    Enter your complete postal address (Door/Flat No., Street, Area, City, State &amp; PIN code) for dispatch.
+                  </p>
+                </div>
 
                 {submitError && (
-                  <div style={{ padding: '10px 14px', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', borderRadius: 4, marginBottom: 14, fontSize: '0.88rem' }}>
+                  <div style={{ padding: '12px 14px', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', borderRadius: 6, fontSize: '0.88rem' }}>
                     {submitError}
                   </div>
                 )}
@@ -392,6 +393,8 @@ export const UpdateOrderDetailsPage = () => {
                       setDoorFlat(e.target.value);
                       if (fieldErrors.doorFlat) setFieldErrors((p) => ({ ...p, doorFlat: '' }));
                     }}
+                    aria-invalid={Boolean(fieldErrors.doorFlat)}
+                    autoComplete="address-line1"
                     maxLength={120}
                     required
                   />
@@ -411,6 +414,8 @@ export const UpdateOrderDetailsPage = () => {
                       setStreetArea(e.target.value);
                       if (fieldErrors.streetArea) setFieldErrors((p) => ({ ...p, streetArea: '' }));
                     }}
+                    aria-invalid={Boolean(fieldErrors.streetArea)}
+                    autoComplete="address-line2"
                     maxLength={180}
                     required
                   />
@@ -440,6 +445,8 @@ export const UpdateOrderDetailsPage = () => {
                         setCity(e.target.value);
                         if (fieldErrors.city) setFieldErrors((p) => ({ ...p, city: '' }));
                       }}
+                      aria-invalid={Boolean(fieldErrors.city)}
+                      autoComplete="address-level2"
                       maxLength={50}
                       required
                     />
@@ -455,6 +462,8 @@ export const UpdateOrderDetailsPage = () => {
                         setStateName(e.target.value);
                         if (fieldErrors.state) setFieldErrors((p) => ({ ...p, state: '' }));
                       }}
+                      aria-invalid={Boolean(fieldErrors.state)}
+                      autoComplete="address-level1"
                       maxLength={50}
                       required
                     />
@@ -462,7 +471,7 @@ export const UpdateOrderDetailsPage = () => {
                   </div>
                 </div>
 
-                <div className="fld" style={{ maxWidth: 220 }}>
+                <div className="fld recovery-pin-field">
                   <label htmlFor="rec-pin">6-Digit PIN Code <span style={{ color: '#DC2626' }}>*</span></label>
                   <input
                     id="rec-pin"
@@ -474,6 +483,8 @@ export const UpdateOrderDetailsPage = () => {
                       setPincode(e.target.value.replace(/\D/g, '').slice(0, 6));
                       if (fieldErrors.pincode) setFieldErrors((p) => ({ ...p, pincode: '' }));
                     }}
+                    aria-invalid={Boolean(fieldErrors.pincode)}
+                    autoComplete="postal-code"
                     maxLength={6}
                     required
                   />
@@ -481,16 +492,9 @@ export const UpdateOrderDetailsPage = () => {
                 </div>
 
                 {/* GPS "Use My Current Address" Helper Button */}
-                <div style={{
-                  marginTop: 6,
-                  marginBottom: 18,
-                  padding: '12px 14px',
-                  borderRadius: 6,
-                  border: '1px dashed rgba(228, 182, 85, 0.5)',
-                  background: 'rgba(228, 182, 85, 0.06)'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                    <span style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
+                <div className="recovery-gps-box">
+                  <div className="recovery-gps-row">
+                    <span style={{ fontSize: '0.86rem', color: 'var(--muted)' }}>
                       Want to auto-detect your street, area, city &amp; PIN?
                     </span>
                     <button
@@ -498,66 +502,68 @@ export const UpdateOrderDetailsPage = () => {
                       className="btn alt"
                       onClick={handleUseCurrentLocation}
                       disabled={detectingLoc}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: '0.86rem' }}
+                      style={{ minHeight: 46, padding: '0 18px', fontSize: '0.88rem' }}
                     >
-                      {detectingLoc ? <Loader2 size={15} /> : <Navigation size={15} />}
+                      {detectingLoc ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <Navigation size={15} />}
                       {detectingLoc ? 'Detecting Location...' : 'Use My Current Address'}
                     </button>
                   </div>
                   {locationError && (
-                    <p style={{ color: '#DC2626', fontSize: '0.8rem', margin: '8px 0 0' }}>{locationError}</p>
+                    <p style={{ color: '#FF6B6B', fontSize: '0.82rem', margin: '8px 0 0' }}>{locationError}</p>
                   )}
                 </div>
 
                 {/* Optional Sankalpam & Natchathiram Section (Yaagam / Pooja Box ONLY) */}
                 {!isBooks && (
-                  <div style={{
-                    background: 'rgba(228, 182, 85, 0.05)',
-                    border: '1px solid rgba(228, 182, 85, 0.25)',
-                    borderRadius: 6,
-                    padding: '14px 16px',
-                    marginBottom: 18
-                  }}>
-                    <h4 style={{ margin: '0 0 4px', color: 'var(--head)', fontSize: '1rem', fontFamily: 'var(--font-display)' }}>
+                  <div className="recovery-sankalpam-box">
+                    <h4 style={{ margin: '0 0 4px', color: 'var(--head)', fontSize: '1.02rem', fontFamily: 'var(--font-display)' }}>
                       🪔 Sankalpam &amp; Natchathiram Details <span style={{ fontSize: '0.78rem', fontWeight: 400, color: 'var(--muted)' }}>(Optional)</span>
                     </h4>
-                    <p style={{ margin: '0 0 12px', fontSize: '0.8rem', color: 'var(--muted)' }}>
+                    <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: 'var(--muted)' }}>
                       Optionally share Name &amp; Birth Star (Natchathiram) for up to 4 family members, or skip directly to save your address.
                     </p>
 
-                    <div style={{ display: 'grid', gap: 10 }}>
+                    <div style={{ display: 'grid', gap: 12 }}>
                       {sankalpamList.map((person, idx) => (
-                        <div key={idx} style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 6, padding: 10 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--head)' }}>
+                        <div key={idx} className="recovery-sankalpam-item">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--head)' }}>
                               Person {idx + 1}
                             </span>
                             {idx > 0 && (
                               <button
                                 type="button"
                                 onClick={() => setSankalpamList((p) => p.filter((_, i) => i !== idx))}
-                                style={{ background: 'none', border: 'none', color: '#EF4444', fontSize: '0.78rem', cursor: 'pointer' }}
+                                style={{ background: 'none', border: 'none', color: '#FF6B6B', fontSize: '0.8rem', cursor: 'pointer', padding: '2px 6px' }}
                               >
                                 ✕ Remove
                               </button>
                             )}
                           </div>
-                          <div className="two" style={{ gap: 10 }}>
-                            <input
-                              type="text"
-                              placeholder="Devotee Name"
-                              value={person.name}
-                              onChange={(e) => handleSankalpamChange(idx, 'name', e.target.value)}
-                              maxLength={60}
-                            />
-                            <input
-                              type="text"
-                              list="recovery-nakshatra-options"
-                              placeholder="Natchathiram (e.g. Rohini)"
-                              value={person.natchathiram}
-                              onChange={(e) => handleSankalpamChange(idx, 'natchathiram', e.target.value)}
-                              maxLength={50}
-                            />
+                          <div className="two" style={{ gap: 12 }}>
+                            <div className="fld">
+                              <label htmlFor={`rec-sank-name-${idx}`} style={{ fontSize: '0.82rem' }}>Devotee Name</label>
+                              <input
+                                id={`rec-sank-name-${idx}`}
+                                type="text"
+                                placeholder="Devotee Name"
+                                value={person.name}
+                                onChange={(e) => handleSankalpamChange(idx, 'name', e.target.value)}
+                                maxLength={60}
+                              />
+                            </div>
+                            <div className="fld">
+                              <label htmlFor={`rec-sank-star-${idx}`} style={{ fontSize: '0.82rem' }}>Natchathiram (Birth Star)</label>
+                              <input
+                                id={`rec-sank-star-${idx}`}
+                                type="text"
+                                list="recovery-nakshatra-options"
+                                placeholder="e.g. Rohini / ரோகிணி"
+                                value={person.natchathiram}
+                                onChange={(e) => handleSankalpamChange(idx, 'natchathiram', e.target.value)}
+                                maxLength={50}
+                              />
+                            </div>
                           </div>
                         </div>
                       ))}
@@ -568,14 +574,15 @@ export const UpdateOrderDetailsPage = () => {
                         type="button"
                         onClick={() => setSankalpamList((p) => [...p, { name: '', natchathiram: '' }])}
                         style={{
-                          marginTop: 10,
+                          marginTop: 12,
                           width: '100%',
+                          minHeight: 44,
                           padding: '8px 12px',
                           background: 'transparent',
                           border: '1px dashed var(--gold)',
                           color: 'var(--head)',
-                          borderRadius: 4,
-                          fontSize: '0.84rem',
+                          borderRadius: 6,
+                          fontSize: '0.86rem',
                           fontWeight: 600,
                           cursor: 'pointer'
                         }}
@@ -592,15 +599,11 @@ export const UpdateOrderDetailsPage = () => {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="recovery-actions">
                   <Button type="submit" loading={submitting} disabled={submitting}>
                     Submit Delivery Details
                   </Button>
-                  <Link
-                    to={buildContactUrl()}
-                    className="btn alt"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
+                  <Link to={buildContactUrl()} className="btn alt">
                     <HelpCircle size={16} /> Contact Us / Any Issue?
                   </Link>
                 </div>
@@ -612,30 +615,27 @@ export const UpdateOrderDetailsPage = () => {
 
       {/* Location Preview & Edit Confirmation Modal */}
       {locationPreview && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.65)',
-            display: 'grid',
-            placeItems: 'center',
-            padding: 16,
-            zIndex: 1000
-          }}
-        >
-          <div className="card" style={{ maxWidth: 520, width: '100%', padding: 24, position: 'relative' }}>
+        <div role="dialog" aria-modal="true" className="recovery-modal-backdrop">
+          <div className="recovery-card recovery-modal-card">
             <button
               type="button"
               onClick={() => setLocationPreview(null)}
               aria-label="Close location preview"
-              style={{ position: 'absolute', top: 14, right: 14, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                color: 'var(--muted)',
+                padding: 6
+              }}
             >
               <X size={20} />
             </button>
 
-            <h3 style={{ marginTop: 0, color: 'var(--head)', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h3 style={{ margin: '0 32px 6px 0', color: 'var(--head)', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Navigation size={18} /> Review Detected Address
             </h3>
             <p style={{ fontSize: '0.84rem', color: 'var(--muted)', marginBottom: 14 }}>
@@ -643,57 +643,60 @@ export const UpdateOrderDetailsPage = () => {
             </p>
 
             {locationPreview.rawDisplay && (
-              <div style={{ fontSize: '0.78rem', color: 'var(--muted)', background: 'rgba(228,182,85,0.08)', padding: '8px 10px', borderRadius: 4, marginBottom: 12 }}>
+              <div style={{ fontSize: '0.78rem', color: 'var(--muted)', background: 'rgba(228,182,85,0.08)', padding: '8px 10px', borderRadius: 4, marginBottom: 14 }}>
                 Detected: {locationPreview.rawDisplay}
               </div>
             )}
 
-            <div className="fld">
-              <label>Door / Flat No. &amp; Building</label>
-              <input
-                type="text"
-                placeholder="Add Door / Flat No. (e.g. No. 12, Flat 2A)"
-                value={locationPreview.doorFlat}
-                onChange={(e) => setLocationPreview((p) => ({ ...p, doorFlat: e.target.value }))}
-              />
-            </div>
-            <div className="fld">
-              <label>Street &amp; Area</label>
-              <input
-                type="text"
-                value={locationPreview.streetArea}
-                onChange={(e) => setLocationPreview((p) => ({ ...p, streetArea: e.target.value }))}
-              />
-            </div>
-            <div className="two">
+            <div style={{ display: 'grid', gap: 12 }}>
               <div className="fld">
-                <label>City</label>
+                <label>Door / Flat No. &amp; Building</label>
                 <input
                   type="text"
-                  value={locationPreview.city}
-                  onChange={(e) => setLocationPreview((p) => ({ ...p, city: e.target.value }))}
+                  placeholder="Add Door / Flat No. (e.g. No. 12, Flat 2A)"
+                  value={locationPreview.doorFlat}
+                  onChange={(e) => setLocationPreview((p) => ({ ...p, doorFlat: e.target.value }))}
                 />
               </div>
               <div className="fld">
-                <label>State</label>
+                <label>Street &amp; Area</label>
                 <input
                   type="text"
-                  value={locationPreview.state}
-                  onChange={(e) => setLocationPreview((p) => ({ ...p, state: e.target.value }))}
+                  value={locationPreview.streetArea}
+                  onChange={(e) => setLocationPreview((p) => ({ ...p, streetArea: e.target.value }))}
                 />
               </div>
-            </div>
-            <div className="fld" style={{ maxWidth: 200 }}>
-              <label>PIN Code</label>
-              <input
-                type="text"
-                maxLength={6}
-                value={locationPreview.pincode}
-                onChange={(e) => setLocationPreview((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-              />
+              <div className="two" style={{ gap: 12 }}>
+                <div className="fld">
+                  <label>City</label>
+                  <input
+                    type="text"
+                    value={locationPreview.city}
+                    onChange={(e) => setLocationPreview((p) => ({ ...p, city: e.target.value }))}
+                  />
+                </div>
+                <div className="fld">
+                  <label>State</label>
+                  <input
+                    type="text"
+                    value={locationPreview.state}
+                    onChange={(e) => setLocationPreview((p) => ({ ...p, state: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="fld recovery-pin-field">
+                <label>PIN Code</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={locationPreview.pincode}
+                  onChange={(e) => setLocationPreview((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                />
+              </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 14 }}>
+            <div className="recovery-modal-actions">
               <Button variant="alt" type="button" onClick={() => setLocationPreview(null)}>
                 Cancel
               </Button>
