@@ -8,6 +8,7 @@ import { Button } from '../atoms/Button';
 import { orderService } from '../../services/orderService';
 import { paymentService } from '../../services/paymentService';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
+import { NAKSHATRAS } from '../../constants/nakshatras';
 
 export const OrderForm = ({ product, settings }) => {
   const navigate = useNavigate();
@@ -73,18 +74,57 @@ export const OrderForm = ({ product, settings }) => {
 
   const handleRemoveSankalpamPerson = (index) => {
     setSankalpamList((prev) => prev.filter((_, i) => i !== index));
+    setErrors((prev) => {
+      const cleaned = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.startsWith('sankalpam_')) cleaned[k] = v;
+      });
+      return cleaned;
+    });
+  };
+
+  const validateSankalpamField = (index, field, value) => {
+    const val = (value || '').trim();
+    if (field === 'name') {
+      if (!val) {
+        return index === 0
+          ? 'Primary devotee name is required for Sankalpam.'
+          : 'Enter family member name or remove this row.';
+      }
+      if (val.length < 2) return 'Name must be at least 2 characters.';
+      return '';
+    }
+    if (field === 'natchathiram') {
+      if (!val) return 'Natchathiram (Birth Star) is required before payment.';
+      if (val.length < 2) return 'Enter a valid Natchathiram (Birth Star).';
+      return '';
+    }
+    return '';
   };
 
   const handleSankalpamChange = (index, field, value) => {
+    let val = value;
+    if (field === 'name') {
+      val = val.replace(/[^a-zA-Z\s.'-]/g, '');
+    }
+
     setSankalpamList((prev) => {
       const next = [...prev];
-      let val = value;
-      if (field === 'name') {
-        val = val.replace(/[^a-zA-Z\s.'-]/g, '');
-      }
       next[index] = { ...next[index], [field]: val };
       return next;
     });
+
+    const errKey = `sankalpam_${index}_${field}`;
+    if (errors[errKey]) {
+      const liveErr = validateSankalpamField(index, field, val);
+      setErrors((prev) => ({ ...prev, [errKey]: liveErr }));
+    }
+  };
+
+  const handleSankalpamBlur = (index, field) => () => {
+    const errKey = `sankalpam_${index}_${field}`;
+    const err = validateSankalpamField(index, field, sankalpamList[index]?.[field]);
+    setErrors((prev) => ({ ...prev, [errKey]: err }));
   };
 
   const validateField = (field, value) => {
@@ -145,6 +185,14 @@ export const OrderForm = ({ product, settings }) => {
     ['name', 'phone', 'email', 'address', 'city', 'state', 'pincode'].forEach((f) => {
       const err = validateField(f, formData[f]);
       if (err) errs[f] = err;
+    });
+
+    sankalpamList.slice(0, 4).forEach((person, idx) => {
+      const nameErr = validateSankalpamField(idx, 'name', person.name);
+      if (nameErr) errs[`sankalpam_${idx}_name`] = nameErr;
+
+      const starErr = validateSankalpamField(idx, 'natchathiram', person.natchathiram);
+      if (starErr) errs[`sankalpam_${idx}_natchathiram`] = starErr;
     });
 
     setErrors(errs);
@@ -219,6 +267,7 @@ export const OrderForm = ({ product, settings }) => {
     }
 
     if (!validate()) {
+      setErrorMessage('Please enter your delivery address and Natchathiram (Birth Star) details before proceeding to payment.');
       return;
     }
 
@@ -542,7 +591,7 @@ export const OrderForm = ({ product, settings }) => {
                       <div className="two" style={{ gap: 12 }}>
                         <div className="fld">
                           <label htmlFor={`sankalpam-name-${idx}`} style={{ fontSize: '0.85rem' }}>
-                            Full Name
+                            Full Name <span style={{ color: '#DC2626' }}>*</span>
                           </label>
                           <input
                             id={`sankalpam-name-${idx}`}
@@ -550,24 +599,51 @@ export const OrderForm = ({ product, settings }) => {
                             placeholder={idx === 0 ? 'Devotee name' : `Family member ${idx + 1} name`}
                             value={person.name}
                             onChange={(e) => handleSankalpamChange(idx, 'name', e.target.value)}
+                            onBlur={handleSankalpamBlur(idx, 'name')}
                             maxLength={60}
-                            style={{ minHeight: 44, padding: '8px 12px', fontSize: '0.92rem' }}
+                            required
+                            aria-invalid={Boolean(errors[`sankalpam_${idx}_name`])}
+                            style={{
+                              minHeight: 44,
+                              padding: '8px 12px',
+                              fontSize: '0.92rem',
+                              borderColor: errors[`sankalpam_${idx}_name`] ? '#DC2626' : undefined
+                            }}
                           />
+                          {errors[`sankalpam_${idx}_name`] && (
+                            <span role="alert" style={{ display: 'block', color: '#DC2626', fontSize: '0.78rem', marginTop: 4 }}>
+                              {errors[`sankalpam_${idx}_name`]}
+                            </span>
+                          )}
                         </div>
 
                         <div className="fld">
                           <label htmlFor={`sankalpam-star-${idx}`} style={{ fontSize: '0.85rem' }}>
-                            Natchathiram (Birth Star)
+                            Natchathiram (Birth Star) <span style={{ color: '#DC2626' }}>*</span>
                           </label>
                           <input
                             id={`sankalpam-star-${idx}`}
                             type="text"
+                            list="nakshatra-options"
                             placeholder="e.g. Rohini / ரோகிணி"
                             value={person.natchathiram}
                             onChange={(e) => handleSankalpamChange(idx, 'natchathiram', e.target.value)}
+                            onBlur={handleSankalpamBlur(idx, 'natchathiram')}
                             maxLength={50}
-                            style={{ minHeight: 44, padding: '8px 12px', fontSize: '0.92rem' }}
+                            required
+                            aria-invalid={Boolean(errors[`sankalpam_${idx}_natchathiram`])}
+                            style={{
+                              minHeight: 44,
+                              padding: '8px 12px',
+                              fontSize: '0.92rem',
+                              borderColor: errors[`sankalpam_${idx}_natchathiram`] ? '#DC2626' : undefined
+                            }}
                           />
+                          {errors[`sankalpam_${idx}_natchathiram`] && (
+                            <span role="alert" style={{ display: 'block', color: '#DC2626', fontSize: '0.78rem', marginTop: 4 }}>
+                              {errors[`sankalpam_${idx}_natchathiram`]}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -659,6 +735,12 @@ export const OrderForm = ({ product, settings }) => {
                 required
                 style={{ maxWidth: 220 }}
               />
+
+              <datalist id="nakshatra-options">
+                {NAKSHATRAS.map((star) => (
+                  <option key={star} value={star} />
+                ))}
+              </datalist>
 
               <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>
                 Place order request

@@ -80,6 +80,44 @@ describe('Sri Sankara TV E-Commerce Comprehensive Backend Test Suite', () => {
     expect(badPinRes.status).toBe(400);
     expect(badPinRes.body.message).toMatch(/valid 6-digit PIN/i);
 
+    // Test missing Natchathiram / Sankalpam for Yaagam order
+    const missingNakshatraRes = await request(app)
+      .post('/api/v1/orders')
+      .send({
+        productSlug: 'soora-samhara-pooja-box-2026',
+        quantity: 1,
+        customer: {
+          name: 'Murugesan',
+          phone: '9840123456',
+          address: '45 Car Street, Thiruttani',
+          city: 'Thiruttani',
+          state: 'Tamil Nadu',
+          pincode: '631209'
+        },
+        sankalpamDetails: [{ name: 'Murugesan', natchathiram: '' }]
+      });
+    expect(missingNakshatraRes.status).toBe(400);
+    expect(missingNakshatraRes.body.message).toMatch(/Natchathiram/i);
+
+    // Test missing street address
+    const badAddressRes = await request(app)
+      .post('/api/v1/orders')
+      .send({
+        productSlug: 'soora-samhara-pooja-box-2026',
+        quantity: 1,
+        customer: {
+          name: 'Murugesan',
+          phone: '9840123456',
+          address: 'Short',
+          city: 'Thiruttani',
+          state: 'Tamil Nadu',
+          pincode: '631209'
+        },
+        sankalpamDetails: [{ name: 'Murugesan', natchathiram: 'Rohini / ரோகிணி' }]
+      });
+    expect(badAddressRes.status).toBe(400);
+    expect(badAddressRes.body.message).toMatch(/delivery address/i);
+
     // Test invalid quantity (> 20)
     const badQtyRes = await request(app)
       .post('/api/v1/orders')
@@ -113,7 +151,11 @@ describe('Sri Sankara TV E-Commerce Comprehensive Backend Test Suite', () => {
           city: 'Kumbakonam',
           state: 'Tamil Nadu',
           pincode: '612302'
-        }
+        },
+        sankalpamDetails: [
+          { name: 'Sundararajan Swamy', natchathiram: 'Rohini / ரோகிணி' },
+          { name: 'Meenakshi Sundaram', natchathiram: 'Ashwini / அஸ்வினி' }
+        ]
       });
 
     expect(res.status).toBe(201);
@@ -191,11 +233,14 @@ describe('Sri Sankara TV E-Commerce Comprehensive Backend Test Suite', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.paymentStatus).toBe('PAID');
 
-    // Verify order in database is now PAID
+    // Verify order in database is now PAID and saved address + Natchathiram
     const dbOrder = await Order.findOne({ orderNumber: createdOrderNumber });
     expect(dbOrder).toBeDefined();
     expect(dbOrder.paymentStatus).toBe('PAID');
     expect(dbOrder.orderStatus).toBe('PAID');
+    expect(dbOrder.customer.address).toBe('10 Sannadhi Street, Swamimalai');
+    expect(dbOrder.sankalpamDetails).toHaveLength(2);
+    expect(dbOrder.sankalpamDetails[0].natchathiram).toBe('Rohini / ரோகிணி');
     createdOrderId = dbOrder._id;
 
     // Verify email log entry was created for the devotee
@@ -276,6 +321,151 @@ describe('Sri Sankara TV E-Commerce Comprehensive Backend Test Suite', () => {
 
     expect(res2.status).toBe(200);
     expect(res2.body.result?.duplicate).toBe(true);
+  });
+
+  test('Webhook-first race preserves address and Natchathiram via notes and verify sync', async () => {
+    const orderRes = await request(app)
+      .post('/api/v1/orders')
+      .send({
+        productSlug: 'soora-samhara-pooja-box-2026',
+        quantity: 1,
+        customer: {
+          name: 'Lakshmi Narayanan',
+          phone: '9840112233',
+          email: 'lakshmi@example.com',
+          address: '22 East Mada Street, Mylapore',
+          city: 'Chennai',
+          state: 'Tamil Nadu',
+          pincode: '600004'
+        },
+        sankalpamDetails: [
+          { name: 'Lakshmi Narayanan', natchathiram: 'Pushya / பூசம்' }
+        ]
+      });
+    expect(orderRes.status).toBe(201);
+    const { orderNumber, razorpayOrderId, orderToken } = orderRes.body.data;
+
+    // 1. Webhook arrives BEFORE /payments/verify with placeholder/omitted notes address & sankalpam
+    const webhookSecret = 'test_webhook_secret';
+    razorpayService.webhookSecret = webhookSecret;
+    const payId = 'pay_wh_race_' + Date.now();
+    const webhookPayload = {
+      id: 'evt_race_' + Date.now(),
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: payId,
+            order_id: razorpayOrderId,
+            amount: 250000,
+            currency: 'INR',
+            status: 'captured',
+            method: 'upi',
+            notes: {
+              orderNumber,
+              customerName: 'Lakshmi Narayanan',
+              customerPhone: '9840112233',
+              city: 'Chennai',
+              state: 'Tamil Nadu',
+              pincode: '600004'
+            }
+          }
+        }
+      }
+    };
+    const rawBody = JSON.stringify(webhookPayload);
+    const validWebhookSig = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+
+    const whRes = await request(app)
+      .post('/api/v1/payments/webhook')
+      .set('x-razorpay-signature', validWebhookSig)
+      .set('Content-Type', 'application/json')
+      .send(webhookPayload);
+    expect(whRes.status).toBe(200);
+
+    // Confirm webhook created the PAID order initially with fallback address
+    const midOrder = await Order.findOne({ orderNumber });
+    expect(midOrder.paymentStatus).toBe('PAID');
+    expect(midOrder.customer.address).toBe('Verified via checkout');
+
+    // 2. Now browser /payments/verify arrives with orderToken -> must backfill address and Natchathiram
+    const secret = razorpayService.keySecret || 'dev_secret';
+    const verifySig = crypto.createHmac('sha256', secret).update(`${razorpayOrderId}|${payId}`).digest('hex');
+    const verifyRes = await request(app)
+      .post('/api/v1/payments/verify')
+      .send({
+        orderNumber,
+        razorpayOrderId,
+        razorpayPaymentId: payId,
+        razorpaySignature: verifySig,
+        orderToken
+      });
+    expect(verifyRes.status).toBe(200);
+
+    const syncedOrder = await Order.findOne({ orderNumber });
+    expect(syncedOrder.customer.address).toBe('22 East Mada Street, Mylapore');
+    expect(syncedOrder.sankalpamDetails).toHaveLength(1);
+    expect(syncedOrder.sankalpamDetails[0].name).toBe('Lakshmi Narayanan');
+    expect(syncedOrder.sankalpamDetails[0].natchathiram).toBe('Pushya / பூசம்');
+
+    // 3. Also test webhook-only (browser closed early) when Razorpay notes include address & sankalpam
+    const orderRes2 = await request(app)
+      .post('/api/v1/orders')
+      .send({
+        productSlug: 'soora-samhara-pooja-box-2026',
+        quantity: 1,
+        customer: {
+          name: 'Subramanian',
+          phone: '9840556677',
+          address: '88 South Avani Moola Street, Madurai',
+          city: 'Madurai',
+          state: 'Tamil Nadu',
+          pincode: '625001'
+        },
+        sankalpamDetails: [
+          { name: 'Subramanian', natchathiram: 'Magha / மகம்' }
+        ]
+      });
+    expect(orderRes2.status).toBe(201);
+    const ord2 = orderRes2.body.data;
+    const whOnlyPayload = {
+      id: 'evt_wh_notes_' + Date.now(),
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_wh_notes_' + Date.now(),
+            order_id: ord2.razorpayOrderId,
+            amount: 250000,
+            currency: 'INR',
+            status: 'captured',
+            method: 'upi',
+            notes: {
+              orderNumber: ord2.orderNumber,
+              customerName: 'Subramanian',
+              customerPhone: '9840556677',
+              address: '88 South Avani Moola Street, Madurai',
+              city: 'Madurai',
+              state: 'Tamil Nadu',
+              pincode: '625001',
+              sankalpam: JSON.stringify([{ n: 'Subramanian', s: 'Magha / மகம்' }])
+            }
+          }
+        }
+      }
+    };
+    const whOnlySig = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(whOnlyPayload)).digest('hex');
+    const whOnlyRes = await request(app)
+      .post('/api/v1/payments/webhook')
+      .set('x-razorpay-signature', whOnlySig)
+      .set('Content-Type', 'application/json')
+      .send(whOnlyPayload);
+    expect(whOnlyRes.status).toBe(200);
+
+    const whOnlyOrder = await Order.findOne({ orderNumber: ord2.orderNumber });
+    expect(whOnlyOrder.customer.address).toBe('88 South Avani Moola Street, Madurai');
+    expect(whOnlyOrder.sankalpamDetails).toHaveLength(1);
+    expect(whOnlyOrder.sankalpamDetails[0].natchathiram).toBe('Magha / மகம்');
   });
 
   test('POST /api/v1/admin/auth/login - Super admin login and JWT generation', async () => {

@@ -30,6 +30,205 @@ class OrderService {
     return /^\d{6}$/.test(pin.trim());
   }
 
+  isPlaceholderAddress(address) {
+    const trimmed = String(address || '').trim();
+    return !trimmed || trimmed === 'Verified via checkout' || trimmed === 'Provided at checkout';
+  }
+
+  serializeSankalpamForNotes(sankalpamDetails = []) {
+    if (!Array.isArray(sankalpamDetails) || sankalpamDetails.length === 0) return '';
+    const compact = sankalpamDetails
+      .slice(0, 4)
+      .map((p) => ({
+        n: String(p?.name || '').trim().slice(0, 40),
+        s: String(p?.natchathiram || '').trim().slice(0, 40)
+      }))
+      .filter((p) => p.n || p.s);
+
+    // Fit as many complete entries as possible inside Razorpay's 255-char notes value limit
+    while (compact.length > 0) {
+      const json = JSON.stringify(compact);
+      if (json.length <= 255) return json;
+      compact.pop();
+    }
+    return '';
+  }
+
+  parseSankalpamFromNotes(notes = {}) {
+    const raw = notes?.sankalpam;
+    if (!raw || typeof raw !== 'string') return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .slice(0, 4)
+        .map((p) => ({
+          name: String(p?.n ?? p?.name ?? '').trim(),
+          natchathiram: String(p?.s ?? p?.natchathiram ?? '').trim()
+        }))
+        .filter((p) => p.name || p.natchathiram);
+    } catch {
+      return [];
+    }
+  }
+
+  async upsertCustomerForOrder(order, { incrementStats = true } = {}) {
+    try {
+      if (!order?.customer?.phone) return null;
+      let customerRecord = await Customer.findOne({ phone: order.customer.phone });
+      const hasRealAddress = !this.isPlaceholderAddress(order.customer.address);
+      const addressEntry = hasRealAddress
+        ? {
+            address: order.customer.address.trim(),
+            city: (order.customer.city || 'Chennai').trim(),
+            state: (order.customer.state || 'Tamil Nadu').trim(),
+            pincode: (order.customer.pincode || '600001').trim()
+          }
+        : null;
+
+      if (!customerRecord) {
+        customerRecord = new Customer({
+          name: order.customer.name,
+          phone: order.customer.phone,
+          email: order.customer.email || `${order.customer.phone}@srisankara.shop`,
+          addresses: addressEntry ? [addressEntry] : [],
+          totalOrders: incrementStats ? 1 : 0,
+          totalSpentInPaise: incrementStats ? order.totalAmountInPaise : 0,
+          lastOrderAt: new Date()
+        });
+      } else {
+        if (incrementStats) {
+          customerRecord.totalOrders += 1;
+          customerRecord.totalSpentInPaise += order.totalAmountInPaise;
+          customerRecord.lastOrderAt = new Date();
+        }
+        if (order.customer.email && (!customerRecord.email || customerRecord.email.endsWith('@srisankara.shop'))) {
+          customerRecord.email = order.customer.email;
+        }
+        if (addressEntry) {
+          const alreadyExists = (customerRecord.addresses || []).some(
+            (a) => a.address?.trim() === addressEntry.address && a.pincode?.trim() === addressEntry.pincode
+          );
+          if (!alreadyExists) {
+            customerRecord.addresses = [...(customerRecord.addresses || []), addressEntry];
+          }
+        }
+      }
+
+      await customerRecord.save();
+      if (!order.customerId || String(order.customerId) !== String(customerRecord._id)) {
+        order.customerId = customerRecord._id;
+        await order.save();
+      }
+      return customerRecord;
+    } catch (custErr) {
+      console.warn(`[OrderService] Error upserting customer: ${custErr.message}`);
+      return null;
+    }
+  }
+
+  async syncOrderDetailsFromVerification(order, {
+    resolvedCustomer,
+    hasExplicitAddress,
+    hasTokenCustomer,
+    resolvedSankalpam,
+    resolvedItems,
+    resolvedCategory,
+    resolvedProductName,
+    razorpayPaymentId,
+    razorpaySignature,
+    customerId
+  }) {
+    let changed = false;
+
+    if (hasExplicitAddress && resolvedCustomer?.address) {
+      const currentAddr = String(order.customer?.address || '').trim();
+      if (this.isPlaceholderAddress(currentAddr) || resolvedCustomer.address.length > currentAddr.length || hasTokenCustomer) {
+        if (currentAddr !== resolvedCustomer.address) {
+          order.customer.address = resolvedCustomer.address;
+          changed = true;
+        }
+      }
+    }
+
+    if (hasTokenCustomer && resolvedCustomer) {
+      if (resolvedCustomer.name && order.customer?.name !== resolvedCustomer.name) {
+        order.customer.name = resolvedCustomer.name;
+        changed = true;
+      }
+      if (resolvedCustomer.phone && order.customer?.phone !== resolvedCustomer.phone) {
+        order.customer.phone = resolvedCustomer.phone;
+        changed = true;
+      }
+      if (resolvedCustomer.email && !order.customer?.email) {
+        order.customer.email = resolvedCustomer.email;
+        changed = true;
+      }
+      if (resolvedCustomer.city && order.customer?.city !== resolvedCustomer.city) {
+        order.customer.city = resolvedCustomer.city;
+        changed = true;
+      }
+      if (resolvedCustomer.state && order.customer?.state !== resolvedCustomer.state) {
+        order.customer.state = resolvedCustomer.state;
+        changed = true;
+      }
+      if (resolvedCustomer.pincode && order.customer?.pincode !== resolvedCustomer.pincode) {
+        order.customer.pincode = resolvedCustomer.pincode;
+        changed = true;
+      }
+    }
+
+    if (Array.isArray(resolvedSankalpam) && resolvedSankalpam.length > 0) {
+      const existing = Array.isArray(order.sankalpamDetails) ? order.sankalpamDetails : [];
+      const needsSync =
+        existing.length < resolvedSankalpam.length ||
+        existing.some((p, i) => !p.natchathiram || !p.name || p.name !== resolvedSankalpam[i]?.name || p.natchathiram !== resolvedSankalpam[i]?.natchathiram);
+      if (needsSync) {
+        order.sankalpamDetails = resolvedSankalpam;
+        changed = true;
+      }
+    }
+
+    if (Array.isArray(resolvedItems) && resolvedItems.length > 0 && (!order.items || order.items.length === 0)) {
+      order.items = resolvedItems;
+      changed = true;
+    }
+
+    if (resolvedCategory && !order.category) {
+      order.category = resolvedCategory;
+      changed = true;
+    }
+    if (resolvedProductName && !order.productName) {
+      order.productName = resolvedProductName;
+      changed = true;
+    }
+    if (razorpayPaymentId && !order.razorpayPaymentId) {
+      order.razorpayPaymentId = razorpayPaymentId;
+      changed = true;
+    }
+    if (razorpaySignature && !order.razorpaySignature) {
+      order.razorpaySignature = razorpaySignature;
+      changed = true;
+    }
+    if (customerId && !order.customerId) {
+      order.customerId = customerId;
+      changed = true;
+    }
+
+    if (changed) {
+      order.markModified('customer');
+      order.timeline.push({
+        status: order.orderStatus || ORDER_STATUS.PAID,
+        note: 'Full delivery address and Sankalpam details synced via checkout verification.',
+        timestamp: new Date(),
+        updatedBy: 'RazorpayGateway'
+      });
+      await order.save();
+    }
+
+    return order;
+  }
+
   async getActiveProduct(slug = DEFAULT_PRODUCT.slug) {
     let product = await Product.findOne({ slug, isActive: true });
     if (!product) {
@@ -83,6 +282,19 @@ class OrderService {
       throw new Error('Product is currently unavailable.');
     }
 
+    // 3b. For Yaagam / Pooja Box orders, require at least one Sankalpam devotee with Natchathiram
+    if (product.category !== PRODUCT_CATEGORIES.BOOKS) {
+      if (cleanSankalpamDetails.length === 0) {
+        throw new Error('Enter at least one devotee name and Natchathiram (Birth Star) for Sankalpam.');
+      }
+      const incompletePerson = cleanSankalpamDetails.find(
+        (person) => person.name.length < 2 || person.natchathiram.length < 2
+      );
+      if (incompletePerson) {
+        throw new Error('Enter both full name and Natchathiram (Birth Star) for every Sankalpam family member.');
+      }
+    }
+
     // 4. Calculate total amount in integer paise
     const unitPriceInPaise = product.priceInPaise;
     const subtotalInPaise = qty * unitPriceInPaise;
@@ -106,10 +318,12 @@ class OrderService {
         customerName: customer.name.trim(),
         customerPhone: cleanPhone,
         customerEmail: customer.email ? customer.email.trim().toLowerCase() : '',
+        address: customer.address.trim().slice(0, 255),
         city: customer.city.trim(),
         state: customer.state.trim() || 'Tamil Nadu',
         pincode: customer.pincode.trim(),
-        sankalpamCount: String(cleanSankalpamDetails.length)
+        sankalpamCount: String(cleanSankalpamDetails.length),
+        sankalpam: this.serializeSankalpamForNotes(cleanSankalpamDetails)
       }
     });
 
@@ -287,6 +501,7 @@ class OrderService {
         customerName: cleanCustomer.name,
         customerPhone: cleanCustomer.phone,
         customerEmail: cleanCustomer.email,
+        address: cleanCustomer.address.slice(0, 255),
         city: cleanCustomer.city,
         state: cleanCustomer.state,
         pincode: cleanCustomer.pincode
@@ -352,21 +567,7 @@ class OrderService {
     // 2. Fetch authoritative gateway payment record
     const gatewayPayment = await razorpayService.fetchPayment(razorpayPaymentId);
 
-    // 3. Check if order is already saved and paid (idempotency)
-    let order = await Order.findOne({
-      $or: [
-        { razorpayOrderId },
-        { razorpayPaymentId },
-        ...(orderNumber ? [{ orderNumber }] : [])
-      ]
-    });
-
-    if (order && (order.paymentStatus === PAYMENT_STATUS.CAPTURED || order.paymentStatus === PAYMENT_STATUS.PAID)) {
-      console.log(`[OrderService] Order ${order.orderNumber} is already confirmed.`);
-      return order;
-    }
-
-    // 4. Resolve verified order & customer payload from token or request
+    // 3. Resolve verified order & customer payload from token or request
     let orderData = null;
     if (orderToken) {
       try {
@@ -376,19 +577,26 @@ class OrderService {
       }
     }
 
+    const explicitAddress = (orderData?.customer?.address || customer?.address || '').trim();
+    const hasExplicitAddress = Boolean(explicitAddress && !this.isPlaceholderAddress(explicitAddress));
+    const hasTokenCustomer = Boolean(orderData?.customer);
+
     const resolvedOrderNumber = orderData?.orderNumber || orderNumber || `SSK-2026-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const cleanPhone = this.normalizePhone(orderData?.customer?.phone || customer?.phone || gatewayPayment?.contact || '9999999999');
     const resolvedCustomer = {
       name: (orderData?.customer?.name || customer?.name || gatewayPayment?.notes?.customerName || 'Devotee').trim(),
       phone: cleanPhone,
       email: (orderData?.customer?.email || customer?.email || gatewayPayment?.notes?.customerEmail || gatewayPayment?.email || '').trim().toLowerCase(),
-      address: (orderData?.customer?.address || customer?.address || 'Provided at checkout').trim(),
+      address: hasExplicitAddress ? explicitAddress : 'Provided at checkout',
       city: (orderData?.customer?.city || customer?.city || gatewayPayment?.notes?.city || 'Chennai').trim(),
       state: (orderData?.customer?.state || customer?.state || gatewayPayment?.notes?.state || 'Tamil Nadu').trim(),
       pincode: (orderData?.customer?.pincode || customer?.pincode || gatewayPayment?.notes?.pincode || '600001').trim()
     };
     const resolvedItems = Array.isArray(orderData?.items) ? orderData.items : [];
     const resolvedCategory = orderData?.category || PRODUCT_CATEGORIES.YAAGAM;
+    const resolvedSankalpam = (Array.isArray(orderData?.sankalpamDetails) && orderData.sankalpamDetails.length > 0)
+      ? orderData.sankalpamDetails
+      : (Array.isArray(sankalpamDetails) ? sankalpamDetails : []);
 
     let resolvedProductId = orderData?.productId || null;
     let resolvedProductName = orderData?.productName || null;
@@ -421,9 +629,37 @@ class OrderService {
       throw new Error('Payment amount does not match the verified order total.');
     }
 
-    const resolvedSankalpam = (Array.isArray(orderData?.sankalpamDetails) && orderData.sankalpamDetails.length > 0)
-      ? orderData.sankalpamDetails
-      : (Array.isArray(sankalpamDetails) ? sankalpamDetails : []);
+    // 4. Check if order is already saved and paid (e.g. webhook won the race) and enrich any missing details
+    let order = await Order.findOne({
+      $or: [
+        { razorpayOrderId },
+        { razorpayPaymentId },
+        ...(resolvedOrderNumber ? [{ orderNumber: resolvedOrderNumber }] : [])
+      ]
+    });
+
+    if (order && (order.paymentStatus === PAYMENT_STATUS.CAPTURED || order.paymentStatus === PAYMENT_STATUS.PAID)) {
+      console.log(`[OrderService] Order ${order.orderNumber} is already confirmed; syncing verification details.`);
+      const hadCustomerLinked = Boolean(order.customerId);
+      await this.syncOrderDetailsFromVerification(order, {
+        resolvedCustomer,
+        hasExplicitAddress,
+        hasTokenCustomer,
+        resolvedSankalpam,
+        resolvedItems,
+        resolvedCategory,
+        resolvedProductName,
+        razorpayPaymentId,
+        razorpaySignature,
+        customerId: orderData?.customerId || null
+      });
+      await Payment.updateOne(
+        { razorpayOrderId, razorpaySignature: null },
+        { $set: { razorpaySignature, verifiedAt: new Date() } }
+      ).catch(() => {});
+      await this.upsertCustomerForOrder(order, { incrementStats: !hadCustomerLinked });
+      return order;
+    }
 
     // 5. STORE IN DATABASE ONLY NOW (WHEN PAYMENT IS CONFIRMED AND DONE)
     if (!order) {
@@ -463,19 +699,55 @@ class OrderService {
           }
         ]
       });
-      await order.save();
+      try {
+        await order.save();
+      } catch (saveErr) {
+        // Simultaneous webhook save race: re-fetch and enrich instead of failing verification
+        if (saveErr?.code === 11000) {
+          order = await Order.findOne({
+            $or: [
+              { razorpayOrderId },
+              { razorpayPaymentId },
+              ...(resolvedOrderNumber ? [{ orderNumber: resolvedOrderNumber }] : [])
+            ]
+          });
+          if (order) {
+            const hadCustomerLinked = Boolean(order.customerId);
+            await this.syncOrderDetailsFromVerification(order, {
+              resolvedCustomer,
+              hasExplicitAddress,
+              hasTokenCustomer,
+              resolvedSankalpam,
+              resolvedItems,
+              resolvedCategory,
+              resolvedProductName,
+              razorpayPaymentId,
+              razorpaySignature,
+              customerId: orderData?.customerId || null
+            });
+            await this.upsertCustomerForOrder(order, { incrementStats: !hadCustomerLinked });
+            return order;
+          }
+        }
+        throw saveErr;
+      }
     } else {
       order.paymentStatus = PAYMENT_STATUS.PAID;
       order.orderStatus = ORDER_STATUS.PAID;
       order.razorpayPaymentId = razorpayPaymentId;
       order.razorpaySignature = razorpaySignature;
-      if (!order.category) order.category = resolvedCategory;
-      if (resolvedItems.length > 0 && (!order.items || order.items.length === 0)) {
-        order.items = resolvedItems;
-      }
-      if (resolvedSankalpam.length > 0 && (!order.sankalpamDetails || order.sankalpamDetails.length === 0)) {
-        order.sankalpamDetails = resolvedSankalpam;
-      }
+      await this.syncOrderDetailsFromVerification(order, {
+        resolvedCustomer,
+        hasExplicitAddress,
+        hasTokenCustomer,
+        resolvedSankalpam,
+        resolvedItems,
+        resolvedCategory,
+        resolvedProductName,
+        razorpayPaymentId,
+        razorpaySignature,
+        customerId: orderData?.customerId || null
+      });
       order.timeline.push({
         status: ORDER_STATUS.PAID,
         note: `Payment verified successfully via Razorpay (Payment ID: ${razorpayPaymentId}).`,
@@ -485,62 +757,40 @@ class OrderService {
       await order.save();
     }
 
-    // 6. Create internal Payment record
-    const internalPaymentId = `PAY-${order.orderNumber}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const payment = new Payment({
-      internalPaymentId,
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      category: order.category || resolvedCategory,
-      razorpayOrderId,
-      razorpayPaymentId,
-      razorpaySignature,
-      amountInPaise: order.totalAmountInPaise,
-      currency: order.currency,
-      status: PAYMENT_STATUS.CAPTURED,
-      method: gatewayPayment.method || 'upi',
-      bank: gatewayPayment.bank || null,
-      wallet: gatewayPayment.wallet || null,
-      vpa: gatewayPayment.vpa || null,
-      email: gatewayPayment.email || order.customer.email || null,
-      contact: gatewayPayment.contact || order.customer.phone || null,
-      rawGatewayResponse: gatewayPayment,
-      verifiedAt: new Date()
-    });
+    // 6. Create or update internal Payment record
+    let payment = await Payment.findOne({ razorpayOrderId });
+    if (!payment) {
+      const internalPaymentId = `PAY-${order.orderNumber}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      payment = new Payment({
+        internalPaymentId,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        category: order.category || resolvedCategory,
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+        amountInPaise: order.totalAmountInPaise,
+        currency: order.currency,
+        status: PAYMENT_STATUS.CAPTURED,
+        method: gatewayPayment.method || 'upi',
+        bank: gatewayPayment.bank || null,
+        wallet: gatewayPayment.wallet || null,
+        vpa: gatewayPayment.vpa || null,
+        email: gatewayPayment.email || order.customer.email || null,
+        contact: gatewayPayment.contact || order.customer.phone || null,
+        rawGatewayResponse: gatewayPayment,
+        verifiedAt: new Date()
+      });
+    } else {
+      payment.razorpayPaymentId = payment.razorpayPaymentId || razorpayPaymentId;
+      payment.razorpaySignature = payment.razorpaySignature || razorpaySignature;
+      payment.rawGatewayResponse = payment.rawGatewayResponse || gatewayPayment;
+      payment.verifiedAt = payment.verifiedAt || new Date();
+    }
     await payment.save();
 
     // 7. Upsert Customer profile
-    try {
-      let customerRecord = await Customer.findOne({ phone: order.customer.phone });
-      if (!customerRecord) {
-        customerRecord = new Customer({
-          name: order.customer.name,
-          phone: order.customer.phone,
-          email: order.customer.email,
-          addresses: [{
-            address: order.customer.address,
-            city: order.customer.city,
-            state: order.customer.state,
-            pincode: order.customer.pincode
-          }],
-          totalOrders: 1,
-          totalSpentInPaise: order.totalAmountInPaise,
-          lastOrderAt: new Date()
-        });
-      } else {
-        customerRecord.totalOrders += 1;
-        customerRecord.totalSpentInPaise += order.totalAmountInPaise;
-        customerRecord.lastOrderAt = new Date();
-        if (order.customer.email && !customerRecord.email) {
-          customerRecord.email = order.customer.email;
-        }
-      }
-      await customerRecord.save();
-      order.customerId = customerRecord._id;
-      await order.save();
-    } catch (custErr) {
-      console.warn(`[OrderService] Error upserting customer: ${custErr.message}`);
-    }
+    await this.upsertCustomerForOrder(order, { incrementStats: true });
 
     // 8. Trigger transactional notifications via Brevo
     try {
@@ -604,7 +854,7 @@ class OrderService {
     if (eventType === 'payment.captured' || eventType === 'order.paid') {
       let isNewlyConfirmed = false;
       if (!order) {
-        // Devotee paid but browser closed before verify endpoint finished.
+        // Devotee paid and webhook arrived first (or browser closed before verify finished).
         // Construct and save order as PAID from Razorpay verified notes
         const notes = paymentEntity.notes || {};
         const inferredCategory =
@@ -618,6 +868,8 @@ class OrderService {
         const quantity = Math.max(1, parseInt(notes.quantity || 1, 10) || 1);
         const totalAmountInPaise = paymentEntity.amount || (quantity * (product?.priceInPaise || 250000));
         const unitPriceInPaise = Math.round(totalAmountInPaise / quantity);
+        const parsedSankalpam = this.parseSankalpamFromNotes(notes);
+        const noteAddress = String(notes.address || '').trim();
 
         order = new Order({
           orderNumber: notes.orderNumber || `SSK-2026-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
@@ -625,11 +877,12 @@ class OrderService {
             name: (notes.customerName || 'Devotee').trim(),
             phone: this.normalizePhone(notes.customerPhone || paymentEntity.contact || '9999999999'),
             email: (notes.customerEmail || paymentEntity.email || '').trim().toLowerCase(),
-            address: notes.address || 'Verified via checkout',
+            address: noteAddress || 'Verified via checkout',
             city: (notes.city || 'Chennai').trim(),
             state: (notes.state || 'Tamil Nadu').trim(),
             pincode: (notes.pincode || '600001').trim()
           },
+          sankalpamDetails: parsedSankalpam,
           productId: product._id,
           productName: notes.productName || product.name,
           category: inferredCategory,
@@ -653,8 +906,16 @@ class OrderService {
             }
           ]
         });
-        await order.save();
-        isNewlyConfirmed = true;
+        try {
+          await order.save();
+          isNewlyConfirmed = true;
+        } catch (saveErr) {
+          if (saveErr?.code === 11000) {
+            order = await Order.findOne({ razorpayOrderId });
+          } else {
+            throw saveErr;
+          }
+        }
       }
 
       if (!payment) {
@@ -693,6 +954,7 @@ class OrderService {
       }
 
       if (isNewlyConfirmed) {
+        await this.upsertCustomerForOrder(order, { incrementStats: true });
         try {
           await brevoService.sendOrderConfirmation(order);
           await brevoService.sendAdminNewOrderAlert(order);
