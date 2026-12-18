@@ -7,6 +7,7 @@ import Payment from '../models/Payment.js';
 import Product from '../models/Product.js';
 import Customer from '../models/Customer.js';
 import AuditLog from '../models/AuditLog.js';
+import RecoveryOutreachLog from '../models/RecoveryOutreachLog.js';
 import {
   ORDER_STATUS,
   PAYMENT_STATUS,
@@ -215,15 +216,40 @@ class RazorpayRecoveryService {
 
     filtered.sort((a, b) => new Date(b.capturedAt) - new Date(a.capturedAt));
 
-    const totalMissingAmountInPaise = filtered.reduce((sum, item) => sum + (item.amountInPaise || 0), 0);
+    // Attach WhatsApp / outreach tracking metadata if available
+    const payIds = filtered.map((f) => f.razorpayPaymentId).filter(Boolean);
+    const outreachMap = new Map();
+    if (payIds.length > 0) {
+      const logs = await RecoveryOutreachLog.find({ razorpayPaymentId: { $in: payIds } }).lean();
+      for (const l of logs) {
+        outreachMap.set(l.razorpayPaymentId, l);
+      }
+    }
+
+    const enrichedFiltered = filtered.map((item) => {
+      const log = outreachMap.get(item.razorpayPaymentId);
+      return {
+        ...item,
+        outreach: log
+          ? {
+              lastSentAt: log.lastSentAt,
+              lastChannel: log.lastChannel,
+              sendCount: log.sendCount || 0
+            }
+          : { lastSentAt: null, lastChannel: null, sendCount: 0 }
+      };
+    });
+
+    const totalMissingAmountInPaise = enrichedFiltered.reduce((sum, item) => sum + (item.amountInPaise || 0), 0);
 
     return {
-      missingPayments: filtered,
+      missingPayments: enrichedFiltered,
       summary: {
         totalCapturedInRange: scopedCaptured.length,
         totalAllGatewayCaptured: allCaptured.length,
         alreadyInDatabase,
-        missingCount: filtered.length,
+        missingCount: enrichedFiltered.length,
+        waSentCount: enrichedFiltered.filter((i) => Boolean(i.outreach?.lastSentAt)).length,
         totalMissingAmountInRupees: totalMissingAmountInPaise / 100
       }
     };
@@ -460,6 +486,20 @@ class RazorpayRecoveryService {
         if (!customerRecord.lastOrderAt || capturedAt > customerRecord.lastOrderAt) {
           customerRecord.lastOrderAt = capturedAt;
         }
+        const alreadySaved = (customerRecord.addresses || []).some(
+          (a) => a.address?.trim() === cleanCustomer.address && a.pincode?.trim() === cleanCustomer.pincode
+        );
+        if (!alreadySaved) {
+          customerRecord.addresses = [
+            ...(customerRecord.addresses || []),
+            {
+              address: cleanCustomer.address,
+              city: cleanCustomer.city,
+              state: cleanCustomer.state,
+              pincode: cleanCustomer.pincode
+            }
+          ];
+        }
       }
       await customerRecord.save();
       order.customerId = customerRecord._id;
@@ -488,21 +528,23 @@ class RazorpayRecoveryService {
 
     // 8. Audit Log
     try {
-      await AuditLog.create({
-        adminUserId: adminUser._id,
-        adminEmail: adminUser.email,
-        action: 'RECOVER_MISSING_RAZORPAY_ORDER',
-        resourceType: 'ORDER',
-        resourceId: order._id.toString(),
-        changes: {
-          orderNumber: order.orderNumber,
-          razorpayPaymentId: gatewayPayment.id,
-          category: resolvedCategory,
-          amountInRupees: totalAmountInPaise / 100,
-          sendNotification: Boolean(sendNotification),
-          adminNotes: adminNotes || ''
-        }
-      });
+      if (adminUser?._id) {
+        await AuditLog.create({
+          adminUserId: adminUser._id,
+          adminEmail: adminUser.email,
+          action: 'RECOVER_MISSING_RAZORPAY_ORDER',
+          resourceType: 'ORDER',
+          resourceId: order._id.toString(),
+          changes: {
+            orderNumber: order.orderNumber,
+            razorpayPaymentId: gatewayPayment.id,
+            category: resolvedCategory,
+            amountInRupees: totalAmountInPaise / 100,
+            sendNotification: Boolean(sendNotification),
+            adminNotes: adminNotes || ''
+          }
+        });
+      }
     } catch (auditErr) {
       console.warn(`[RazorpayRecovery] AuditLog warning: ${auditErr.message}`);
     }

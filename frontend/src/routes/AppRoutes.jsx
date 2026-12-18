@@ -11,6 +11,7 @@ import PaymentResultPage from '../pages/PaymentResultPage';
 import OrderStatusPage from '../pages/OrderStatusPage';
 import ProfilePage from '../pages/ProfilePage';
 import ContactPage from '../pages/ContactPage';
+import UpdateOrderDetailsPage from '../pages/UpdateOrderDetailsPage';
 
 // Admin Pages
 import AdminLoginPage from '../pages/AdminLoginPage';
@@ -91,6 +92,14 @@ export const AppRoutes = () => {
         element={
           <PublicLayout>
             <ProfilePage />
+          </PublicLayout>
+        }
+      />
+      <Route
+        path="/update-details"
+        element={
+          <PublicLayout>
+            <UpdateOrderDetailsPage />
           </PublicLayout>
         }
       />

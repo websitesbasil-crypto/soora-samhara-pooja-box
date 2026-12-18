@@ -142,6 +142,16 @@ const OrderSchema = new mongoose.Schema({
     refundedAt: { type: Date, default: null },
     razorpayRefundId: { type: String, default: null }
   },
+  addressRecovery: {
+    originallyMissingAddress: { type: Boolean, default: false },
+    isManualTestEntry: { type: Boolean, default: false },
+    promotedToMainAt: { type: Date, default: null },
+    lastSentAt: { type: Date, default: null },
+    lastChannel: { type: String, default: null },
+    sendCount: { type: Number, default: 0 },
+    completedAt: { type: Date, default: null },
+    completedVia: { type: String, default: null }
+  },
   timeline: [OrderTimelineSchema]
 }, {
   timestamps: true

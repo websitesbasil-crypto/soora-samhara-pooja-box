@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import Product from '../models/Product.js';
-import { PRODUCT_CATEGORIES } from '../config/constants.js';
+import { PRODUCT_CATEGORIES, DEFAULT_PRODUCT } from '../config/constants.js';
 
 const MSG91_BULK_ENDPOINT = 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/';
 
@@ -21,6 +21,14 @@ class Msg91Service {
       process.env.MSG91_BOOK_TEMPLATE_NAMESPACE ||
       process.env.MSG91_WHATSAPP_NAMESPACE ||
       null;
+    this.recoveryTemplateName = process.env.MSG91_RECOVERY_TEMPLATE || 'order_address_update';
+    this.recoveryTemplateLang = process.env.MSG91_RECOVERY_TEMPLATE_LANG || 'en';
+    this.recoveryTemplateNamespace =
+      process.env.MSG91_RECOVERY_TEMPLATE_NAMESPACE ||
+      process.env.MSG91_WHATSAPP_NAMESPACE ||
+      null;
+    this.recoveryLinkMode = process.env.MSG91_RECOVERY_LINK_MODE || 'body_3';
+    this.recoveryHeaderImage = process.env.MSG91_RECOVERY_IMAGE_URL || '';
     this.publicSiteUrl = (process.env.PUBLIC_SITE_URL || process.env.FRONTEND_URL || '').replace(/\/+$/, '');
 
     this.isConfigured = Boolean(
@@ -43,7 +51,7 @@ class Msg91Service {
     if (/^https?:\/\//i.test(raw)) {
       return encodeURI(raw);
     }
-    const base = this.publicSiteUrl || 'http://localhost:5173';
+    const base = this.publicSiteUrl || 'https://www.srisankara.shop';
     const normalizedPath = raw.startsWith('/') ? raw : `/${raw}`;
     return encodeURI(`${base}${normalizedPath}`);
   }
@@ -56,6 +64,21 @@ class Msg91Service {
       }
     }
     return this.buildPublicImageUrl('/books/Book 06.png');
+  }
+
+  async resolveYaagamBoxImageUrl() {
+    if (this.recoveryHeaderImage) {
+      return this.buildPublicImageUrl(this.recoveryHeaderImage);
+    }
+    try {
+      const yaagamProd = await Product.findOne({ slug: DEFAULT_PRODUCT.slug }).select('imageUrl').lean();
+      if (yaagamProd?.imageUrl) {
+        return this.buildPublicImageUrl(yaagamProd.imageUrl);
+      }
+    } catch {
+      // Fallback to default public Maha Yaagam Box image below
+    }
+    return this.buildPublicImageUrl('/Luxury Maroon Murugan Pooja Kit.png');
   }
 
   buildBooksSummary(order) {
@@ -171,6 +194,130 @@ class Msg91Service {
     } catch (err) {
       console.error(`[Msg91Service] WhatsApp send failed for ${order.orderNumber}:`, err.message);
       return { success: false, error: err.message };
+    }
+  }
+
+  hasRecoveryTemplate() {
+    this.refreshConfig();
+    return Boolean(this.isConfigured && this.recoveryTemplateName);
+  }
+
+  /**
+   * Sends the common neutral MSG91 recovery WhatsApp template to 1 or many recipients.
+   * Each item: { phone, customerName, orderRefLabel, token, updateUrl }
+   */
+  async sendAddressRecoveryWhatsAppBatch(items = []) {
+    this.refreshConfig();
+
+    const validItems = items
+      .map((item) => ({
+        ...item,
+        recipient: this.formatRecipientPhone(item.phone)
+      }))
+      .filter((item) => item.recipient.length >= 10);
+
+    if (validItems.length === 0) {
+      return { success: false, sentCount: 0, error: 'No valid recipient phone numbers provided.' };
+    }
+
+    if (!this.recoveryTemplateName) {
+      return {
+        success: false,
+        templateMissing: true,
+        sentCount: 0,
+        error: 'MSG91_RECOVERY_TEMPLATE is not configured in environment variables yet.'
+      };
+    }
+
+    const headerImageUrl = await this.resolveYaagamBoxImageUrl();
+
+    const toAndComponents = validItems.map((item) => {
+      const components = {
+        header_1: {
+          type: 'image',
+          value: String(item.imageUrl || headerImageUrl)
+        },
+        body_1: {
+          type: 'text',
+          value: String(item.customerName || 'Devotee').slice(0, 60)
+        },
+        body_2: {
+          type: 'text',
+          value: String(item.orderRefLabel || 'Sri Sankara TV Order').slice(0, 120)
+        }
+      };
+
+      if (this.recoveryLinkMode === 'body_3') {
+        components.body_3 = {
+          type: 'text',
+          value: String(item.updateUrl || '')
+        };
+      } else {
+        components.button_1 = {
+          subtype: 'url',
+          type: 'text',
+          value: String(item.token || '')
+        };
+      }
+
+      return {
+        to: [item.recipient],
+        components
+      };
+    });
+
+    if (!this.isConfigured) {
+      console.log('\n============ SIMULATED MSG91 RECOVERY WHATSAPP ===========');
+      console.log(`Template: ${this.recoveryTemplateName} (${this.recoveryTemplateLang})`);
+      console.log(`Recipients: ${validItems.length}`);
+      console.log(`Sample: ${validItems[0].recipient} | ${validItems[0].customerName} | ${validItems[0].orderRefLabel}`);
+      console.log('==========================================================\n');
+      return { success: true, simulated: true, sentCount: validItems.length };
+    }
+
+    try {
+      // Chunk in batches of 100 to stay well within MSG91 bulk payload limits
+      const responses = [];
+      for (let i = 0; i < toAndComponents.length; i += 100) {
+        const chunk = toAndComponents.slice(i, i + 100);
+        const body = {
+          integrated_number: this.integratedNumber,
+          content_type: 'template',
+          payload: {
+            messaging_product: 'whatsapp',
+            type: 'template',
+            template: {
+              name: this.recoveryTemplateName,
+              language: {
+                code: this.recoveryTemplateLang,
+                policy: 'deterministic'
+              },
+              namespace: this.recoveryTemplateNamespace || null,
+              to_and_components: chunk
+            }
+          }
+        };
+
+        const response = await fetch(MSG91_BULK_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            authkey: this.authKey
+          },
+          body: JSON.stringify(body)
+        });
+
+        const text = await response.text();
+        if (!response.ok) {
+          throw new Error(`MSG91 HTTP ${response.status}: ${text}`);
+        }
+        responses.push(text);
+      }
+
+      return { success: true, sentCount: validItems.length, responses };
+    } catch (err) {
+      console.error('[Msg91Service] Recovery WhatsApp batch failed:', err.message);
+      return { success: false, sentCount: 0, error: err.message };
     }
   }
 }

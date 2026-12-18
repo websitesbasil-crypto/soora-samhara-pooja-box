@@ -3,6 +3,7 @@ import Payment from '../models/Payment.js';
 import AuditLog from '../models/AuditLog.js';
 import Customer from '../models/Customer.js';
 import orderService from '../services/orderService.js';
+import addressRecoveryService from '../services/addressRecoveryService.js';
 import brevoService from '../services/brevoService.js';
 import { ORDER_STATUS, PAYMENT_STATUS } from '../config/constants.js';
 import { buildOrderCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
@@ -557,6 +558,220 @@ export const createManualOrder = async (req, res) => {
   } catch (err) {
     console.error('[OrderController] Error creating manual order:', err);
     res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+export const getMissingAddressOrders = async (req, res) => {
+  try {
+    const { from, to, category, status, search } = req.query;
+    const data = await addressRecoveryService.listMissingAddressOrders({
+      from,
+      to,
+      category,
+      status,
+      search
+    });
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+};
+
+export const backfillRepeatAddressOrders = async (req, res) => {
+  try {
+    const { from, to, category } = req.body || {};
+    const result = await addressRecoveryService.backfillRepeatCustomers({
+      from,
+      to,
+      category,
+      adminUser: req.adminUser
+    });
+    res.status(200).json({
+      success: true,
+      message: result.updatedCount > 0
+        ? `Auto-filled addresses for ${result.updatedCount} repeat customer order(s).`
+        : 'No pending orders matched an earlier saved customer address.',
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+};
+
+export const sendMissingAddressOutreach = async (req, res) => {
+  try {
+    const { orderIds, channel = 'msg91' } = req.body || {};
+    const result = await addressRecoveryService.sendMissingAddressOutreach({
+      orderIds,
+      channel,
+      adminUser: req.adminUser
+    });
+    if (result.templateMissing) {
+      return res.status(400).json({
+        success: false,
+        templateMissing: true,
+        message: result.error,
+        data: result
+      });
+    }
+    if (result.success === false) {
+      return res.status(400).json({
+        success: false,
+        message: result.error || 'Failed to send outreach.',
+        data: result
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: `Sent recovery outreach to ${result.sentCount || 0} order(s).`,
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const updateAdminCustomerDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { customer, sankalpamDetails } = req.body || {};
+    const order = await addressRecoveryService.updateAdminCustomerDetails({
+      orderId: id,
+      customer,
+      sankalpamDetails,
+      adminUser: req.adminUser
+    });
+    res.status(200).json({
+      success: true,
+      message: `Updated delivery details for ${order.orderNumber}.`,
+      data: order
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const verifyCustomerRecoveryLink = async (req, res) => {
+  try {
+    const token = req.query.t || req.query.token;
+    const data = await addressRecoveryService.verifyCustomerRecoveryLink(token);
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const submitCustomerRecoveryDetails = async (req, res) => {
+  try {
+    const {
+      token,
+      t,
+      doorFlat,
+      streetArea,
+      landmark,
+      address,
+      city,
+      state,
+      pincode,
+      sankalpamDetails
+    } = req.body || {};
+    const result = await addressRecoveryService.submitCustomerRecoveryDetails({
+      token: token || t,
+      doorFlat,
+      streetArea,
+      landmark,
+      address,
+      city,
+      state,
+      pincode,
+      sankalpamDetails
+    });
+    res.status(200).json({
+      success: true,
+      message: result.alreadyCompleted
+        ? `Address details were already saved for ${result.orderNumber}.`
+        : `Thank you! Your delivery details for ${result.orderNumber} have been saved.`,
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const createManualTestOrder = async (req, res) => {
+  try {
+    const order = await addressRecoveryService.createManualTestOrder({
+      ...(req.body || {}),
+      adminUser: req.adminUser
+    });
+    res.status(201).json({
+      success: true,
+      message: `Manual test entry ${order.orderNumber} created cleanly in /missingaddress.`,
+      data: order
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const deleteManualTestOrder = async (req, res) => {
+  try {
+    const result = await addressRecoveryService.deleteManualTestOrder(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: `Deleted manual test entry ${result.deletedOrderNumber}.`,
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const promoteManualTestOrder = async (req, res) => {
+  try {
+    const order = await addressRecoveryService.promoteManualTestOrderToMain(req.params.id, req.adminUser);
+    res.status(200).json({
+      success: true,
+      message: `Promoted ${order.orderNumber} to Main Orders.`,
+      data: order
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+};
+
+export const getCustomerComparisons = async (req, res) => {
+  try {
+    const { from, to, category, filter, search } = req.query;
+    const data = await addressRecoveryService.listCustomerComparisons({
+      from,
+      to,
+      category,
+      filter,
+      search
+    });
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+};
+
+export const pushCustomerComparison = async (req, res) => {
+  try {
+    const { action, existingDetails } = req.body || {};
+    const order = await addressRecoveryService.pushComparisonDecision({
+      orderId: req.params.id,
+      action,
+      existingDetails,
+      adminUser: req.adminUser
+    });
+    res.status(200).json({
+      success: true,
+      message: `Verified & pushed details for ${order.orderNumber}.`,
+      data: order
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
   }
 };
 

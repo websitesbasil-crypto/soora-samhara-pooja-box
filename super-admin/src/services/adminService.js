@@ -27,6 +27,31 @@ export const adminService = {
   getOrderById: async (id) => api.get(`/orders/admin/${id}`),
   createManualOrder: async (data) => api.post('/orders/admin/manual', data),
   updateOrderStatus: async (id, data) => api.patch(`/orders/admin/${id}/status`, data),
+  updateOrderCustomerDetails: async (id, data) => api.patch(`/orders/admin/${id}/customer-details`, data),
+  getMissingAddressOrders: async (params = {}) => {
+    return api.get(`/orders/admin/missing-address${buildQuery(params)}`);
+  },
+  backfillRepeatAddresses: async (data = {}) => {
+    return api.post('/orders/admin/missing-address/backfill-repeat', data);
+  },
+  sendMissingAddressOutreach: async (data = {}) => {
+    return api.post('/orders/admin/missing-address/send', data);
+  },
+  createManualTestOrder: async (data = {}) => {
+    return api.post('/orders/admin/missing-address/manual-test', data);
+  },
+  deleteManualTestOrder: async (id) => {
+    return api.delete(`/orders/admin/missing-address/manual-test/${id}`);
+  },
+  promoteManualTestOrder: async (id) => {
+    return api.post(`/orders/admin/missing-address/manual-test/${id}/promote`);
+  },
+  getCustomerComparisons: async (params = {}) => {
+    return api.get(`/orders/admin/missing-address/compare${buildQuery(params)}`);
+  },
+  pushCustomerComparison: async (id, data = {}) => {
+    return api.post(`/orders/admin/missing-address/compare/${id}/push`, data);
+  },
   deleteOrder: async (id) => api.delete(`/orders/admin/${id}`),
   exportOrdersCSV: async (categoryOrParams) => {
     const params = typeof categoryOrParams === 'string'
@@ -50,6 +75,9 @@ export const adminService = {
   },
   getMissingRazorpayPayments: async (params = {}) => {
     return api.get(`/payments/admin/missing${buildQuery(params)}`);
+  },
+  sendRazorpayRecoveryWhatsApp: async (data) => {
+    return api.post('/payments/admin/missing/send-whatsapp', data);
   },
   recoverMissingRazorpayOrder: async (data) => {
     return api.post('/payments/admin/recover-order', data);

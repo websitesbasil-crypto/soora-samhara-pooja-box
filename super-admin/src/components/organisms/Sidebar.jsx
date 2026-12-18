@@ -72,7 +72,7 @@ export const Sidebar = ({ mobileOpen, onCloseMobile }) => {
 
         <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid rgba(228, 182, 85, 0.2)' }}>
           <a
-            href="http://localhost:5173"
+            href={typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5173' : 'https://www.srisankara.shop'}
             target="_blank"
             rel="noopener noreferrer"
             className="nav-link"

@@ -28,16 +28,18 @@ export const normalizeCategoryFilter = (raw) => {
  * - pooja_box: explicit pooja_box, Sathru Samhara Maha Yagam, or non-book orders created before Nov 20, 2026
  * - yaagam: non-book/non-pooja_box orders from Nov 20, 2026 onwards (Maha Sudarshana Yaagam)
  */
-export const buildOrderCategoryQuery = (raw) => {
+export const buildOrderCategoryQuery = (raw, { includeManualTests = false } = {}) => {
   const category = normalizeCategoryFilter(raw);
-  if (!category) return {};
+  const manualFilter = includeManualTests ? {} : { 'addressRecovery.isManualTestEntry': { $ne: true } };
+  if (!category) return { ...manualFilter };
 
   if (category === PRODUCT_CATEGORIES.BOOKS) {
-    return { category: PRODUCT_CATEGORIES.BOOKS };
+    return { category: PRODUCT_CATEGORIES.BOOKS, ...manualFilter };
   }
 
   if (category === PRODUCT_CATEGORIES.POOJA_BOX) {
     return {
+      ...manualFilter,
       $or: [
         { category: PRODUCT_CATEGORIES.POOJA_BOX },
         { productName: /sathru samhara/i },
@@ -51,6 +53,7 @@ export const buildOrderCategoryQuery = (raw) => {
 
   // YAAGAM (Maha Sudarshana Yaagam: from Nov 20, 2026 onwards)
   return {
+    ...manualFilter,
     category: { $nin: [PRODUCT_CATEGORIES.BOOKS, PRODUCT_CATEGORIES.POOJA_BOX] },
     productName: { $not: /sathru samhara/i },
     createdAt: { $gte: POOJA_BOX_CUTOFF_DATE }

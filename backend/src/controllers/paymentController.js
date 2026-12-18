@@ -1,6 +1,7 @@
 import orderService from '../services/orderService.js';
 import razorpayService from '../services/razorpayService.js';
 import razorpayRecoveryService from '../services/razorpayRecoveryService.js';
+import addressRecoveryService from '../services/addressRecoveryService.js';
 import Payment from '../models/Payment.js';
 import Order from '../models/Order.js';
 import AuditLog from '../models/AuditLog.js';
@@ -292,6 +293,42 @@ export const recoverMissingRazorpayOrder = async (req, res) => {
     res.status(err.statusCode || 400).json({
       success: false,
       message: err?.error?.description || err.message || 'Failed to recover Razorpay order'
+    });
+  }
+};
+
+export const sendRazorpayRecoveryWhatsApp = async (req, res) => {
+  try {
+    const { payments, channel = 'msg91' } = req.body || {};
+    const result = await addressRecoveryService.sendRazorpayRecoveryWhatsApp({
+      payments,
+      channel,
+      adminUser: req.adminUser
+    });
+    if (result.templateMissing) {
+      return res.status(400).json({
+        success: false,
+        templateMissing: true,
+        message: result.error,
+        data: result
+      });
+    }
+    if (result.success === false) {
+      return res.status(400).json({
+        success: false,
+        message: result.error || 'Failed to send WhatsApp recovery message.',
+        data: result
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: `WhatsApp recovery sent for ${result.sentCount || 0} transaction(s).`,
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({
+      success: false,
+      message: err.message || 'Failed to send WhatsApp recovery.'
     });
   }
 };

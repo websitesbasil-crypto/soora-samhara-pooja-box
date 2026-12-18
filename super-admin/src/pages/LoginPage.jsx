@@ -122,7 +122,7 @@ export const LoginPage = () => {
 
         <div style={{ textAlign: 'center', marginTop: 24, paddingTop: 16, borderTop: '1px solid #E2E8F0' }}>
           <a
-            href="http://localhost:5173"
+            href={typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5173' : 'https://www.srisankara.shop'}
             target="_blank"
             rel="noopener noreferrer"
             style={{ fontSize: '0.82rem', color: '#8A3A12' }}

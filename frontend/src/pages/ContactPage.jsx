@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { orderService } from '../services/orderService';
 import { Title } from '../components/atoms/Typography';
 import {
@@ -17,16 +17,25 @@ import {
 } from 'lucide-react';
 
 export const ContactPage = () => {
+  const [searchParams] = useSearchParams();
   const [contactData, setContactData] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const initialOrderNum = searchParams.get('orderNumber') || '';
+  const initialPaymentId = searchParams.get('paymentId') || '';
+  const initialCategory = searchParams.get('category') || 'Ticket & Pass Inquiries';
+  const initialRefText = [
+    initialOrderNum ? `Order #${initialOrderNum}` : '',
+    initialPaymentId ? `Payment ID ${initialPaymentId}` : ''
+  ].filter(Boolean).join(' / ');
+
   // Inquiry Form State
   const [inquiryForm, setInquiryForm] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    category: 'Ticket & Pass Inquiries',
-    message: ''
+    name: searchParams.get('name') || '',
+    email: searchParams.get('email') || '',
+    phone: searchParams.get('phone') || '',
+    category: initialCategory,
+    message: initialRefText ? `Regarding ${initialRefText}: ` : ''
   });
   const [inquiryErrors, setInquiryErrors] = useState({});
   const [inquirySubmitting, setInquirySubmitting] = useState(false);
@@ -107,6 +116,11 @@ export const ContactPage = () => {
     };
 
     fetchContactInfo();
+    if (window.location.hash === '#inquiry-form') {
+      setTimeout(() => {
+        document.getElementById('inquiry-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    }
   }, []);
 
   // Safe defaults aligned with Super Admin configuration
@@ -490,7 +504,7 @@ export const ContactPage = () => {
             </div>
           )}
 
-          <form onSubmit={handleInquirySubmit} noValidate>
+          <form id="inquiry-form" onSubmit={handleInquirySubmit} noValidate>
             <div
               style={{
                 display: 'grid',

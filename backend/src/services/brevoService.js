@@ -340,6 +340,41 @@ class BrevoService {
     });
   }
 
+  async sendAddressRecoveryEmail({ toEmail, toName, orderRefLabel, updateUrl, order = null }) {
+    if (!toEmail) return null;
+
+    const esc = (v) => this.escapeHtml(v);
+    const subject = `Delivery Address Confirmation — ${orderRefLabel}`;
+    const htmlContent = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #2A1610; line-height: 1.6; border: 1px solid #E4D6BA; border-radius: 6px; overflow: hidden;">
+        <div style="background-color: #34070B; color: #FCF7EE; padding: 22px; text-align: center;">
+          <h1 style="color: #E6CD91; margin: 0; font-size: 22px;">Sri Sankara TV</h1>
+          <p style="margin: 6px 0 0; color: #F4E8D0; font-size: 13px;">Delivery Details Confirmation</p>
+        </div>
+        <div style="padding: 24px; background-color: #FCF7EE;">
+          <h2 style="color: #6E1218; margin-top: 0;">Namaskaram ${esc(toName || 'Devotee')},</h2>
+          <p>Thank you for your Sri Sankara TV order (<strong>${esc(orderRefLabel)}</strong>). Your order &amp; payment are already confirmed.</p>
+          <p>To ensure timely dispatch, please confirm your complete door/street delivery address (and Natchathiram for Yaagam orders) using the button below:</p>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${esc(updateUrl)}" style="display: inline-block; background: #6E1218; color: #FCF7EE; text-decoration: none; font-weight: bold; padding: 12px 24px; border-radius: 6px;">
+              Confirm Delivery Address
+            </a>
+          </div>
+          <p style="font-size: 12px; color: #6B5344; word-break: break-all;">If the button does not open, copy this link: ${esc(updateUrl)}</p>
+        </div>
+      </div>
+    `;
+
+    return this.sendEmail({
+      toEmail,
+      toName: toName || 'Devotee',
+      subject,
+      htmlContent,
+      templateType: EMAIL_TEMPLATES.ADDRESS_RECOVERY_REQUEST,
+      order
+    });
+  }
+
   async retryEmail(emailLogId) {
     const emailLog = await EmailLog.findById(emailLogId).populate('orderId');
     if (!emailLog) {

@@ -15,5 +15,13 @@ export const orderService = {
 
   submitInquiry: async (data) => {
     return api.post('/inquiries', data);
+  },
+
+  verifyRecoveryLink: async (token) => {
+    return api.get(`/orders/missing-address/verify-link?t=${encodeURIComponent(token)}`);
+  },
+
+  submitRecoveryDetails: async (payload) => {
+    return api.post('/orders/missing-address/submit', payload);
   }
 };

@@ -49,6 +49,9 @@ export const RazorpayRecoveryPage = () => {
   const [fetchError, setFetchError] = useState('');
   const [recoveredBanner, setRecoveredBanner] = useState(null);
 
+  const [selectedTxIds, setSelectedTxIds] = useState([]);
+  const [waSending, setWaSending] = useState(false);
+
   // Products list for category/product dropdown in completion modal
   const [allProducts, setAllProducts] = useState([]);
 
@@ -86,8 +89,10 @@ export const RazorpayRecoveryPage = () => {
           totalAllGatewayCaptured: 0,
           alreadyInDatabase: 0,
           missingCount: 0,
+          waSentCount: 0,
           totalMissingAmountInRupees: 0
         });
+        setSelectedTxIds([]);
       }
     } catch (err) {
       setFetchError(err.message || 'Unable to fetch Razorpay transactions.');
@@ -99,6 +104,46 @@ export const RazorpayRecoveryPage = () => {
   useEffect(() => {
     fetchMissing();
   }, [activeCategory, scope]);
+
+  const handleSendWhatsAppRecovery = async (txList, channel = 'msg91') => {
+    if (!txList || txList.length === 0) return;
+    setWaSending(true);
+    setFetchError('');
+    try {
+      const res = await adminService.sendRazorpayRecoveryWhatsApp({
+        payments: txList,
+        channel
+      });
+      if (channel === 'whatsapp_link' && res?.data?.waMeUrl) {
+        window.open(res.data.waMeUrl, '_blank', 'noopener,noreferrer');
+      }
+      setRecoveredBanner({
+        orderNumber: txList.length === 1 ? (txList[0].orderNumber || txList[0].razorpayPaymentId) : `${txList.length} payments`,
+        customerName: txList.length === 1 ? (txList[0].customer?.name || 'Customer') : 'Selected Customers',
+        amountInRupees: txList.reduce((s, t) => s + Number(t.amountInRupees || 0), 0),
+        customText: `WhatsApp recovery message triggered for ${res?.data?.sentCount || txList.length} Razorpay payment(s).`
+      });
+      await fetchMissing();
+    } catch (err) {
+      setFetchError(err.message || 'Failed to send WhatsApp recovery via MSG91.');
+    } finally {
+      setWaSending(false);
+    }
+  };
+
+  const toggleSelectTx = (payId) => {
+    setSelectedTxIds((prev) =>
+      prev.includes(payId) ? prev.filter((id) => id !== payId) : [...prev, payId]
+    );
+  };
+
+  const toggleSelectAllTx = () => {
+    if (selectedTxIds.length === missingPayments.length && missingPayments.length > 0) {
+      setSelectedTxIds([]);
+    } else {
+      setSelectedTxIds(missingPayments.map((t) => t.razorpayPaymentId));
+    }
+  };
 
   const openRecoveryModal = (tx) => {
     setSelectedTx(tx);
@@ -291,17 +336,23 @@ export const RazorpayRecoveryPage = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <CheckCircle2 size={18} />
-            <span>
-              Marked complete! Order <strong>{recoveredBanner.orderNumber}</strong> for{' '}
-              <strong>{recoveredBanner.customerName}</strong> (₹{recoveredBanner.amountInRupees.toLocaleString('en-IN')}) has been saved.
-            </span>
+            {recoveredBanner.customText ? (
+              <span>{recoveredBanner.customText}</span>
+            ) : (
+              <span>
+                Marked complete! Order <strong>{recoveredBanner.orderNumber}</strong> for{' '}
+                <strong>{recoveredBanner.customerName}</strong> (₹{recoveredBanner.amountInRupees.toLocaleString('en-IN')}) has been saved.
+              </span>
+            )}
           </div>
-          <Link
-            to={`/admin/orders/${recoveredBanner.orderId}`}
-            style={{ fontWeight: 700, color: '#15803D', textDecoration: 'underline', fontSize: '0.88rem' }}
-          >
-            View Order →
-          </Link>
+          {recoveredBanner.orderId && (
+            <Link
+              to={`/admin/orders/${recoveredBanner.orderId}`}
+              style={{ fontWeight: 700, color: '#15803D', textDecoration: 'underline', fontSize: '0.88rem' }}
+            >
+              View Order →
+            </Link>
+          )}
         </div>
       )}
 
@@ -377,17 +428,42 @@ export const RazorpayRecoveryPage = () => {
 
       {/* Missing Transactions Table */}
       <div className="admin-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3 style={{ margin: 0 }}>Missing Razorpay Transactions ({missingPayments.length})</h3>
-          <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
-            Only unrecorded captured payments are listed
-          </span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Missing Razorpay Transactions ({missingPayments.length})</h3>
+            <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
+              Only unrecorded captured payments are listed · WhatsApp Sent: {summary.waSentCount || 0}
+            </span>
+          </div>
+          {missingPayments.length > 0 && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                const chosen = selectedTxIds.length > 0
+                  ? missingPayments.filter((m) => selectedTxIds.includes(m.razorpayPaymentId))
+                  : missingPayments;
+                handleSendWhatsAppRecovery(chosen, 'msg91');
+              }}
+              loading={waSending}
+              style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 12px', fontSize: '0.82rem' }}
+            >
+              <MessageCircle size={14} /> Send Bulk WhatsApp ({selectedTxIds.length > 0 ? selectedTxIds.length : missingPayments.length})
+            </Button>
+          )}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
           <table className="admin-table">
             <thead>
               <tr>
+                <th style={{ width: 32 }}>
+                  <input
+                    type="checkbox"
+                    checked={missingPayments.length > 0 && selectedTxIds.length === missingPayments.length}
+                    onChange={toggleSelectAllTx}
+                    aria-label="Select all missing payments"
+                  />
+                </th>
                 <th>Captured Date</th>
                 <th>Razorpay ID / Order #</th>
                 <th>Customer & Contact</th>
@@ -401,13 +477,13 @@ export const RazorpayRecoveryPage = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
                     Comparing Razorpay captured payments against database...
                   </td>
                 </tr>
               ) : missingPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: '#16A34A', fontWeight: 600 }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#16A34A', fontWeight: 600 }}>
                     All captured Razorpay payments in this filter are already recorded in your database!
                   </td>
                 </tr>
@@ -417,6 +493,14 @@ export const RazorpayRecoveryPage = () => {
                   const waDigits = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
                   return (
                     <tr key={tx.razorpayPaymentId}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedTxIds.includes(tx.razorpayPaymentId)}
+                          onChange={() => toggleSelectTx(tx.razorpayPaymentId)}
+                          aria-label={`Select ${tx.razorpayPaymentId}`}
+                        />
+                      </td>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.84rem' }}>
                         <div>{new Date(tx.capturedAt).toLocaleDateString('en-IN')}</div>
                         <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
@@ -487,13 +571,30 @@ export const RazorpayRecoveryPage = () => {
                       </td>
 
                       <td>
-                        <Button
-                          variant="primary"
-                          onClick={() => openRecoveryModal(tx)}
-                          style={{ padding: '7px 12px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
-                        >
-                          <PlusCircle size={14} /> Complete & Add Order
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {waDigits.length >= 10 && (
+                            <Button
+                              variant="primary"
+                              onClick={() => handleSendWhatsAppRecovery([tx], 'msg91')}
+                              disabled={waSending}
+                              style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                            >
+                              <MessageCircle size={13} /> Send to WhatsApp
+                            </Button>
+                          )}
+                          <Button
+                            variant="alt"
+                            onClick={() => openRecoveryModal(tx)}
+                            style={{ padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                          >
+                            <PlusCircle size={13} /> Complete & Add Order
+                          </Button>
+                        </div>
+                        {tx.outreach?.lastSentAt && (
+                          <div style={{ fontSize: '0.72rem', color: '#0369A1', fontWeight: 600, marginTop: 4 }}>
+                            WA Sent ({tx.outreach.sendCount}×) · {new Date(tx.outreach.lastSentAt).toLocaleDateString('en-IN')}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
