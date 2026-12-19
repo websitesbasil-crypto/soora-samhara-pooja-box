@@ -57,12 +57,31 @@ class Msg91Service {
   }
 
   async resolveBookImageUrl(order) {
-    if (order?.productId) {
-      const product = await Product.findById(order.productId).select('imageUrl');
-      if (product?.imageUrl) {
-        return this.buildPublicImageUrl(product.imageUrl);
+    const firstItemProductId = Array.isArray(order?.items) && order.items.length > 0
+      ? order.items[0]?.productId
+      : null;
+    const targetProductId = order?.productId || firstItemProductId;
+
+    if (targetProductId) {
+      try {
+        const product = await Product.findById(targetProductId).select('imageUrl').lean();
+        if (product?.imageUrl) {
+          return this.buildPublicImageUrl(product.imageUrl);
+        }
+      } catch {
+        // Fallback to filename resolution below
       }
     }
+
+    const nameText = String(order?.productName || order?.orderRefLabel || '');
+    const volMatch = nameText.match(/Volume\s*(\d+)/i);
+    if (volMatch) {
+      const vol = Number(volMatch[1]);
+      if (vol >= 1 && vol <= 5) {
+        return this.buildPublicImageUrl(`/books/Book 0${vol}.png`);
+      }
+    }
+
     return this.buildPublicImageUrl('/books/Book 06.png');
   }
 
@@ -229,42 +248,52 @@ class Msg91Service {
       };
     }
 
-    const headerImageUrl = await this.resolveYaagamBoxImageUrl();
+    const yaagamImageUrl = await this.resolveYaagamBoxImageUrl();
 
-    const toAndComponents = validItems.map((item) => {
-      const components = {
-        header_1: {
-          type: 'image',
-          value: String(item.imageUrl || headerImageUrl)
-        },
-        body_1: {
-          type: 'text',
-          value: String(item.customerName || 'Devotee').slice(0, 60)
-        },
-        body_2: {
-          type: 'text',
-          value: String(item.orderRefLabel || 'Sri Sankara TV Order').slice(0, 120)
+    const toAndComponents = await Promise.all(
+      validItems.map(async (item) => {
+        const isBook =
+          item.category === PRODUCT_CATEGORIES.BOOKS ||
+          /1000\s*namangal|book/i.test(String(item.productName || item.orderRefLabel || ''));
+
+        const resolvedHeaderImage = item.imageUrl
+          ? String(item.imageUrl)
+          : (isBook ? await this.resolveBookImageUrl(item) : yaagamImageUrl);
+
+        const components = {
+          header_1: {
+            type: 'image',
+            value: resolvedHeaderImage
+          },
+          body_1: {
+            type: 'text',
+            value: String(item.customerName || 'Devotee').slice(0, 60)
+          },
+          body_2: {
+            type: 'text',
+            value: String(item.orderRefLabel || 'Sri Sankara TV Order').slice(0, 120)
+          }
+        };
+
+        if (this.recoveryLinkMode === 'body_3') {
+          components.body_3 = {
+            type: 'text',
+            value: String(item.updateUrl || '')
+          };
+        } else {
+          components.button_1 = {
+            subtype: 'url',
+            type: 'text',
+            value: String(item.token || '')
+          };
         }
-      };
 
-      if (this.recoveryLinkMode === 'body_3') {
-        components.body_3 = {
-          type: 'text',
-          value: String(item.updateUrl || '')
+        return {
+          to: [item.recipient],
+          components
         };
-      } else {
-        components.button_1 = {
-          subtype: 'url',
-          type: 'text',
-          value: String(item.token || '')
-        };
-      }
-
-      return {
-        to: [item.recipient],
-        components
-      };
-    });
+      })
+    );
 
     if (!this.isConfigured) {
       console.log('\n============ SIMULATED MSG91 RECOVERY WHATSAPP ===========');

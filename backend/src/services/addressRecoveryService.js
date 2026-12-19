@@ -512,7 +512,11 @@ class AddressRecoveryService {
         customerName: item.order.customer?.name,
         orderRefLabel: item.orderRefLabel,
         token: item.token,
-        updateUrl: item.updateUrl
+        updateUrl: item.updateUrl,
+        category: item.order.category,
+        productId: item.order.productId,
+        productName: item.order.productName,
+        items: item.order.items
       }))
     );
 
@@ -624,7 +628,9 @@ class AddressRecoveryService {
         customerName: item.tx.customer?.name,
         orderRefLabel: item.orderRefLabel,
         token: item.token,
-        updateUrl: item.updateUrl
+        updateUrl: item.updateUrl,
+        category: item.tx.category,
+        productName: item.tx.productName
       }))
     );
 
