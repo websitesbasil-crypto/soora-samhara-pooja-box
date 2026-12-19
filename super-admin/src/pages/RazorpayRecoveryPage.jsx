@@ -71,8 +71,8 @@ export const RazorpayRecoveryPage = () => {
       .catch(() => {});
   }, []);
 
-  const fetchMissing = async () => {
-    setLoading(true);
+  const fetchMissing = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setFetchError('');
     try {
       const res = await adminService.getMissingRazorpayPayments({
@@ -92,12 +92,12 @@ export const RazorpayRecoveryPage = () => {
           waSentCount: 0,
           totalMissingAmountInRupees: 0
         });
-        setSelectedTxIds([]);
+        if (!silent) setSelectedTxIds([]);
       }
     } catch (err) {
       setFetchError(err.message || 'Unable to fetch Razorpay transactions.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -123,7 +123,7 @@ export const RazorpayRecoveryPage = () => {
         amountInRupees: txList.reduce((s, t) => s + Number(t.amountInRupees || 0), 0),
         customText: `WhatsApp recovery message triggered for ${res?.data?.sentCount || txList.length} Razorpay payment(s).`
       });
-      await fetchMissing();
+      await fetchMissing({ silent: true });
     } catch (err) {
       setFetchError(err.message || 'Failed to send WhatsApp recovery via MSG91.');
     } finally {

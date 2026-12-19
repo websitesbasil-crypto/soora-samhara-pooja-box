@@ -58,10 +58,17 @@ export const MissingAddressPage = () => {
   });
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
+  const [sendingOrderId, setSendingOrderId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [banner, setBanner] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedOrderId, setCopiedOrderId] = useState('');
+
+  useEffect(() => {
+    if (!banner) return undefined;
+    const timer = setTimeout(() => setBanner(null), 4000);
+    return () => clearTimeout(timer);
+  }, [banner]);
 
   // Manual edit modal
   const [editingOrder, setEditingOrder] = useState(null);
@@ -95,8 +102,8 @@ export const MissingAddressPage = () => {
   });
   const [compareLoading, setCompareLoading] = useState(false);
 
-  const fetchOrders = async () => {
-    setLoading(true);
+  const fetchOrders = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const apiStatus = statusTab === 'compare' ? 'pending' : statusTab;
@@ -110,12 +117,12 @@ export const MissingAddressPage = () => {
       if (res?.success && res.data) {
         setOrders(res.data.orders || []);
         setSummary(res.data.summary || summary);
-        setSelectedIds([]);
+        if (!silent) setSelectedIds([]);
       }
     } catch (err) {
       setErrorMsg(err.message || 'Unable to fetch missing address orders.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -146,8 +153,8 @@ export const MissingAddressPage = () => {
     }
   };
 
-  const refreshActiveView = async () => {
-    await fetchOrders();
+  const refreshActiveView = async ({ silent = false } = {}) => {
+    await fetchOrders({ silent });
     if (statusTab === 'compare') {
       await fetchComparisons();
     }
@@ -210,21 +217,51 @@ export const MissingAddressPage = () => {
 
   const handleSendWhatsAppSingle = async (ord) => {
     setErrorMsg('');
-    setBanner(null);
+    setSendingOrderId(ord._id);
     try {
       const res = await adminService.sendMissingAddressOutreach({
         orderIds: [ord._id],
         channel: 'msg91'
       });
+      const nowIso = new Date().toISOString();
+      const wasAlreadySent = Boolean(ord.isWaSent);
+
+      // Update just this row and summary count in place so scroll position & table stay completely still
+      setOrders((prev) =>
+        prev.map((item) =>
+          item._id === ord._id
+            ? {
+                ...item,
+                isWaSent: true,
+                addressRecovery: {
+                  ...(item.addressRecovery || {}),
+                  originallyMissingAddress: true,
+                  lastSentAt: nowIso,
+                  lastChannel: 'msg91',
+                  sendCount: (item.addressRecovery?.sendCount || 0) + 1
+                }
+              }
+            : item
+        )
+      );
+
+      if (!wasAlreadySent && !ord.isManualTestEntry) {
+        setSummary((prev) => ({
+          ...prev,
+          waSentCount: (prev.waSentCount || 0) + 1
+        }));
+      }
+
       setBanner({
         type: 'success',
         text: res?.data?.simulated
-          ? `[Simulated Mode] WhatsApp payload prepared for ${ord.customer?.name} (${ord.orderNumber}). Ensure MSG91_AUTH_KEY is active.`
-          : `WhatsApp message sent via MSG91 to ${ord.customer?.name} (${ord.customer?.phone}) for ${ord.orderNumber}.`
+          ? `[Simulated Mode] WhatsApp payload prepared for ${ord.customer?.name} (${ord.orderNumber}).`
+          : `WhatsApp sent via MSG91 to ${ord.customer?.name} (${ord.customer?.phone}) — ${ord.orderNumber}.`
       });
-      await fetchOrders();
     } catch (err) {
       setErrorMsg(err.message || 'Failed to dispatch MSG91 WhatsApp message.');
+    } finally {
+      setSendingOrderId('');
     }
   };
 
@@ -252,7 +289,7 @@ export const MissingAddressPage = () => {
         channel
       });
       setBanner({ type: 'success', text: res.message || `Sent outreach to ${targetIds.length} order(s).` });
-      await fetchOrders();
+      await fetchOrders({ silent: true });
     } catch (err) {
       setErrorMsg(err.message || `Bulk ${label} dispatch failed.`);
     } finally {
@@ -465,18 +502,27 @@ export const MissingAddressPage = () => {
       </div>
 
       {banner && (
-        <div style={{
-          background: '#F0FDF4',
-          border: '1px solid #86EFAC',
-          color: '#166534',
-          padding: '12px 16px',
-          borderRadius: 8,
-          marginBottom: 16,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10
-        }}>
-          <CheckCircle2 size={18} />
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            bottom: 20,
+            right: 20,
+            zIndex: 1200,
+            maxWidth: 420,
+            background: '#166534',
+            color: '#FFFFFF',
+            padding: '12px 16px',
+            borderRadius: 8,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: '0.88rem',
+            fontWeight: 500
+          }}
+        >
+          <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
           <span>{banner.text}</span>
         </div>
       )}
@@ -891,9 +937,10 @@ export const MissingAddressPage = () => {
                           <Button
                             variant="primary"
                             onClick={() => handleSendWhatsAppSingle(ord)}
+                            disabled={sendingOrderId === ord._id}
                             style={{ background: '#15803D', borderColor: '#15803D', padding: '6px 10px', fontSize: '0.76rem' }}
                           >
-                            <MessageCircle size={13} /> Send to WhatsApp
+                            <MessageCircle size={13} /> {sendingOrderId === ord._id ? 'Sending...' : 'Send to WhatsApp'}
                           </Button>
                           {ord.waMeUrl && summary.msg91TemplateConfigured && (
                             <a
