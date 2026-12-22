@@ -7,6 +7,13 @@ import Modal from '../components/molecules/Modal';
 import { useAuth } from '../context/AuthContext';
 import { ArrowLeft, User, CreditCard, RotateCcw, Mail, Truck, Trash2, AlertTriangle } from 'lucide-react';
 
+const formatDateInput = (rawDate) => {
+  if (!rawDate) return '';
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+};
+
 export const OrderDetailsPage = () => {
   const { id } = useParams();
   const { adminUser } = useAuth();
@@ -18,6 +25,7 @@ export const OrderDetailsPage = () => {
     status: '',
     trackingNumber: '',
     carrier: '',
+    dispatchedAt: '',
     note: ''
   });
   const [refundReason, setRefundReason] = useState('');
@@ -54,6 +62,7 @@ export const OrderDetailsPage = () => {
           status: res.data.order.orderStatus,
           trackingNumber: res.data.order.tracking?.trackingNumber || '',
           carrier: res.data.order.tracking?.carrier || '',
+          dispatchedAt: formatDateInput(res.data.order.tracking?.dispatchedAt),
           note: ''
         });
       }
@@ -373,7 +382,16 @@ export const OrderDetailsPage = () => {
                 </label>
                 <select
                   value={statusUpdate.status}
-                  onChange={(e) => setStatusUpdate({ ...statusUpdate, status: e.target.value })}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    setStatusUpdate((prev) => ({
+                      ...prev,
+                      status: nextStatus,
+                      dispatchedAt: nextStatus === 'DISPATCHED' && !prev.dispatchedAt
+                        ? formatDateInput(new Date())
+                        : prev.dispatchedAt
+                    }));
+                  }}
                   className="admin-select"
                   style={{ width: '100%' }}
                 >
@@ -413,6 +431,25 @@ export const OrderDetailsPage = () => {
                   className="admin-input"
                   style={{ width: '100%' }}
                 />
+              </div>
+
+              <div>
+                <label htmlFor="dispatch-date-input" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
+                  Date of Dispatch
+                </label>
+                <input
+                  id="dispatch-date-input"
+                  type="date"
+                  value={statusUpdate.dispatchedAt}
+                  onChange={(e) => setStatusUpdate({ ...statusUpdate, dispatchedAt: e.target.value })}
+                  className="admin-input"
+                  style={{ width: '100%' }}
+                />
+                {order.tracking?.dispatchedAt && (
+                  <span style={{ display: 'block', fontSize: '0.76rem', color: '#166534', fontWeight: 600, marginTop: 4 }}>
+                    Saved Dispatch Date: {new Date(order.tracking.dispatchedAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                  </span>
+                )}
               </div>
 
               <div>

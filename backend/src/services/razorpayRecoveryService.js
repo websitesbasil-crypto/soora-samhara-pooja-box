@@ -242,14 +242,71 @@ class RazorpayRecoveryService {
 
     const totalMissingAmountInPaise = enrichedFiltered.reduce((sum, item) => sum + (item.amountInPaise || 0), 0);
 
+    // 5. Load Razorpay Recovery orders already filled by customers via self-service link
+    const completedLogs = await RecoveryOutreachLog.find({
+      completedAt: { $ne: null },
+      recoveredOrderId: { $ne: null }
+    })
+      .sort({ completedAt: -1 })
+      .populate('recoveredOrderId')
+      .lean();
+
+    const filledByCustomerOrders = completedLogs
+      .map((log) => {
+        const ord = log.recoveredOrderId;
+        if (!ord || !ord._id) return null;
+        return {
+          _id: ord._id,
+          orderNumber: ord.orderNumber,
+          razorpayPaymentId: ord.razorpayPaymentId || log.razorpayPaymentId,
+          razorpayOrderId: ord.razorpayOrderId || log.razorpayOrderId,
+          category: ord.category || PRODUCT_CATEGORIES.YAAGAM,
+          productName: ord.productName,
+          quantity: ord.quantity || 1,
+          amountInPaise: ord.totalAmountInPaise || 0,
+          amountInRupees: (ord.totalAmountInPaise || 0) / 100,
+          capturedAt: ord.createdAt,
+          completedAt: log.completedAt || ord.addressRecovery?.completedAt || ord.updatedAt,
+          customer: ord.customer || {},
+          sankalpamDetails: ord.sankalpamDetails || []
+        };
+      })
+      .filter(Boolean)
+      .filter((item) => {
+        if (categoryFilter && item.category !== categoryFilter) return false;
+        if (item.capturedAt) {
+          const cap = new Date(item.capturedAt);
+          if (cap < fromDate || cap > toDate) return false;
+        }
+        if (searchLower) {
+          const hay = [
+            item.razorpayPaymentId,
+            item.orderNumber,
+            item.customer?.name,
+            item.customer?.phone,
+            item.customer?.email,
+            item.customer?.address,
+            item.customer?.city,
+            item.customer?.pincode
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      });
+
     return {
       missingPayments: enrichedFiltered,
+      filledByCustomerOrders,
       summary: {
         totalCapturedInRange: scopedCaptured.length,
         totalAllGatewayCaptured: allCaptured.length,
         alreadyInDatabase,
         missingCount: enrichedFiltered.length,
         waSentCount: enrichedFiltered.filter((i) => Boolean(i.outreach?.lastSentAt)).length,
+        filledByCustomerCount: filledByCustomerOrders.length,
         totalMissingAmountInRupees: totalMissingAmountInPaise / 100
       }
     };

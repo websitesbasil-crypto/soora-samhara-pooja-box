@@ -280,6 +280,7 @@ class BrevoService {
         <h2 style="color: #4A0F1B;">Order Status Update</h2>
         <p>Namaskaram ${esc(order.customer.name)},</p>
         <p>Your order <strong>${esc(order.orderNumber)}</strong> has been updated to: <strong>${esc(order.orderStatus)}</strong>.</p>
+        ${order.tracking?.dispatchedAt ? `<p><strong>Date of Dispatch:</strong> ${esc(new Date(order.tracking.dispatchedAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }))}</p>` : ''}
         ${order.tracking?.trackingNumber ? `<p><strong>Tracking Number:</strong> ${esc(order.tracking.trackingNumber)} (${esc(order.tracking.carrier || 'Postal/Courier')})</p>` : ''}
         <p>Thank you for your devotion and patience.</p>
         <p>Sri Sankara TV</p>

@@ -1107,9 +1107,18 @@ class AddressRecoveryService {
       };
       await order.save();
 
-      await RecoveryOutreachLog.updateOne(
+      await RecoveryOutreachLog.findOneAndUpdate(
         { razorpayPaymentId: decoded.razorpayPaymentId },
-        { $set: { completedAt: new Date(), recoveredOrderId: order._id } }
+        {
+          $set: {
+            razorpayOrderId: order.razorpayOrderId || '',
+            orderNumber: order.orderNumber || '',
+            phone: order.customer?.phone || '',
+            completedAt: new Date(),
+            recoveredOrderId: order._id
+          }
+        },
+        { upsert: true }
       ).catch(() => {});
 
       return {

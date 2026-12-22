@@ -4,7 +4,6 @@ import AuditLog from '../models/AuditLog.js';
 import Customer from '../models/Customer.js';
 import orderService from '../services/orderService.js';
 import addressRecoveryService from '../services/addressRecoveryService.js';
-import brevoService from '../services/brevoService.js';
 import { ORDER_STATUS, PAYMENT_STATUS } from '../config/constants.js';
 import { buildOrderCategoryQuery, normalizeCategoryFilter } from '../utils/categoryFilter.js';
 
@@ -231,7 +230,7 @@ export const getAdminOrderById = async (req, res) => {
 export const updateOrderStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, note = '', trackingNumber, carrier } = req.body;
+    const { status, note = '', trackingNumber, carrier, dispatchedAt } = req.body;
 
     if (!Object.values(ORDER_STATUS).includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid order status transition' });
@@ -245,13 +244,22 @@ export const updateOrderStatus = async (req, res) => {
     const previousStatus = order.orderStatus;
     order.orderStatus = status;
 
-    if (trackingNumber) {
+    if (trackingNumber !== undefined) {
       order.tracking.trackingNumber = trackingNumber;
     }
-    if (carrier) {
+    if (carrier !== undefined) {
       order.tracking.carrier = carrier;
     }
-    if (status === ORDER_STATUS.DISPATCHED && !order.tracking.dispatchedAt) {
+    if (dispatchedAt) {
+      const rawDate = String(dispatchedAt).trim();
+      const parsedDispatch = new Date(
+        /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? `${rawDate}T00:00:00.000+05:30` : rawDate
+      );
+      if (Number.isNaN(parsedDispatch.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid Date of Dispatch' });
+      }
+      order.tracking.dispatchedAt = parsedDispatch;
+    } else if (status === ORDER_STATUS.DISPATCHED && !order.tracking.dispatchedAt) {
       order.tracking.dispatchedAt = new Date();
     }
     if (status === ORDER_STATUS.DELIVERED && !order.tracking.deliveredAt) {
@@ -266,15 +274,6 @@ export const updateOrderStatus = async (req, res) => {
     });
 
     await order.save();
-
-    // Trigger Brevo status update email if customer email exists
-    try {
-      if (order.customer.email && (status === ORDER_STATUS.DISPATCHED || status === ORDER_STATUS.DELIVERED)) {
-        await brevoService.sendOrderStatusUpdate(order);
-      }
-    } catch (e) {
-      console.warn(`[OrderController] Failed to send status email: ${e.message}`);
-    }
 
     // Audit log
     await AuditLog.create({
@@ -343,6 +342,9 @@ export const exportOrdersCSV = async (req, res) => {
       'Order Status',
       'Razorpay Order ID',
       'Razorpay Payment ID',
+      'Date of Dispatch',
+      'Courier / Carrier',
+      'Tracking Number',
       'Sankalpam Members (Name & Natchathiram)'
     ];
 
@@ -379,6 +381,9 @@ export const exportOrdersCSV = async (req, res) => {
       escapeCSV(o.orderStatus),
       escapeCSV(o.razorpayOrderId || ''),
       escapeCSV(o.razorpayPaymentId || ''),
+      escapeCSV(o.tracking?.dispatchedAt ? new Date(o.tracking.dispatchedAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''),
+      escapeCSV(o.tracking?.carrier || ''),
+      escapeCSV(o.tracking?.trackingNumber || ''),
       escapeCSV((o.sankalpamDetails || []).map(p => `${p.name || 'Devotee'} [${p.natchathiram || 'Not Specified'}]`).join('; '))
     ].join(','));
 

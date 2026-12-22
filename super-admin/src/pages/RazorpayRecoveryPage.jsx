@@ -38,11 +38,15 @@ export const RazorpayRecoveryPage = () => {
   const [search, setSearch] = useState('');
 
   const [missingPayments, setMissingPayments] = useState([]);
+  const [filledOrders, setFilledOrders] = useState([]);
+  const [viewTab, setViewTab] = useState('pending'); // 'pending' | 'wa_sent' | 'not_sent' | 'filled_by_customer'
   const [summary, setSummary] = useState({
     totalCapturedInRange: 0,
     totalAllGatewayCaptured: 0,
     alreadyInDatabase: 0,
     missingCount: 0,
+    waSentCount: 0,
+    filledByCustomerCount: 0,
     totalMissingAmountInRupees: 0
   });
   const [loading, setLoading] = useState(true);
@@ -84,12 +88,14 @@ export const RazorpayRecoveryPage = () => {
       });
       if (res?.success && res.data) {
         setMissingPayments(res.data.missingPayments || []);
+        setFilledOrders(res.data.filledByCustomerOrders || []);
         setSummary(res.data.summary || {
           totalCapturedInRange: 0,
           totalAllGatewayCaptured: 0,
           alreadyInDatabase: 0,
           missingCount: 0,
           waSentCount: 0,
+          filledByCustomerCount: 0,
           totalMissingAmountInRupees: 0
         });
         if (!silent) setSelectedTxIds([]);
@@ -304,9 +310,16 @@ export const RazorpayRecoveryPage = () => {
         <StatCard
           label="Pending Recovery"
           value={summary.missingCount}
-          subtext="Missing from website DB"
+          subtext={`WA Sent: ${summary.waSentCount || 0} pending`}
           icon={AlertCircle}
           color="#D97706"
+        />
+        <StatCard
+          label="Filled by Customer"
+          value={summary.filledByCustomerCount || 0}
+          subtext="Address submitted & saved"
+          icon={UserCheck}
+          color="#0369A1"
         />
         <StatCard
           label="Pending Recovery Value"
@@ -426,183 +439,324 @@ export const RazorpayRecoveryPage = () => {
         </form>
       </div>
 
-      {/* Missing Transactions Table */}
+      {/* Missing & Filled Transactions Table */}
       <div className="admin-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-          <div>
-            <h3 style={{ margin: 0 }}>Missing Razorpay Transactions ({missingPayments.length})</h3>
-            <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
-              Only unrecorded captured payments are listed · WhatsApp Sent: {summary.waSentCount || 0}
-            </span>
-          </div>
-          {missingPayments.length > 0 && (
-            <Button
-              variant="primary"
-              onClick={() => {
-                const chosen = selectedTxIds.length > 0
-                  ? missingPayments.filter((m) => selectedTxIds.includes(m.razorpayPaymentId))
-                  : missingPayments;
-                handleSendWhatsAppRecovery(chosen, 'msg91');
-              }}
-              loading={waSending}
-              style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 12px', fontSize: '0.82rem' }}
-            >
-              <MessageCircle size={14} /> Send Bulk WhatsApp ({selectedTxIds.length > 0 ? selectedTxIds.length : missingPayments.length})
-            </Button>
-          )}
-        </div>
+        {(() => {
+          const waSentList = missingPayments.filter((t) => Boolean(t.outreach?.lastSentAt));
+          const notSentList = missingPayments.filter((t) => !t.outreach?.lastSentAt);
+          const visibleMissing =
+            viewTab === 'wa_sent' ? waSentList : viewTab === 'not_sent' ? notSentList : missingPayments;
 
-        <div style={{ overflowX: 'auto' }}>
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th style={{ width: 32 }}>
-                  <input
-                    type="checkbox"
-                    checked={missingPayments.length > 0 && selectedTxIds.length === missingPayments.length}
-                    onChange={toggleSelectAllTx}
-                    aria-label="Select all missing payments"
-                  />
-                </th>
-                <th>Captured Date</th>
-                <th>Razorpay ID / Order #</th>
-                <th>Customer & Contact</th>
-                <th>Location (from Notes)</th>
-                <th>Category / Qty</th>
-                <th>Method</th>
-                <th>Paid (INR)</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
-                    Comparing Razorpay captured payments against database...
-                  </td>
-                </tr>
-              ) : missingPayments.length === 0 ? (
-                <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#16A34A', fontWeight: 600 }}>
-                    All captured Razorpay payments in this filter are already recorded in your database!
-                  </td>
-                </tr>
-              ) : (
-                missingPayments.map((tx) => {
-                  const cleanDigits = String(tx.customer?.phone || '').replace(/\D/g, '');
-                  const waDigits = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+          return (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                {[
+                  { key: 'pending', label: `Pending Recovery (${missingPayments.length})` },
+                  { key: 'wa_sent', label: `WA Sent (${waSentList.length})` },
+                  { key: 'not_sent', label: `Not Sent (${notSentList.length})` },
+                  { key: 'filled_by_customer', label: `Address Filled by Customer (${filledOrders.length})`, accent: '#0369A1' }
+                ].map((tab) => {
+                  const active = viewTab === tab.key;
+                  const activeBg = tab.accent || '#4A0F1B';
                   return (
-                    <tr key={tx.razorpayPaymentId}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={selectedTxIds.includes(tx.razorpayPaymentId)}
-                          onChange={() => toggleSelectTx(tx.razorpayPaymentId)}
-                          aria-label={`Select ${tx.razorpayPaymentId}`}
-                        />
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap', fontSize: '0.84rem' }}>
-                        <div>{new Date(tx.capturedAt).toLocaleDateString('en-IN')}</div>
-                        <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                          {new Date(tx.capturedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </td>
-
-                      <td>
-                        <div style={{ fontFamily: 'monospace', fontSize: '0.82rem', fontWeight: 700, color: '#1E293B' }}>
-                          {tx.razorpayPaymentId}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: '#4A0F1B', fontWeight: 600 }}>
-                          {tx.orderNumber || 'No SSK Order #'}
-                        </div>
-                      </td>
-
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#1E293B' }}>
-                          {tx.customer?.name || 'Name not in notes'}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3, flexWrap: 'wrap' }}>
-                          {tx.customer?.phone && (
-                            <a
-                              href={`tel:${tx.customer.phone}`}
-                              style={{ fontSize: '0.8rem', color: '#0369A1', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                            >
-                              <Phone size={12} /> {tx.customer.phone}
-                            </a>
-                          )}
-                          {waDigits.length >= 10 && (
-                            <a
-                              href={`https://wa.me/${waDigits}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ fontSize: '0.75rem', color: '#15803D', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                            >
-                              <MessageCircle size={12} /> WhatsApp
-                            </a>
-                          )}
-                        </div>
-                        {tx.customer?.email && (
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{tx.customer.email}</div>
-                        )}
-                      </td>
-
-                      <td style={{ fontSize: '0.82rem', color: '#475569' }}>
-                        {[tx.customer?.city, tx.customer?.state].filter(Boolean).join(', ') || '—'}
-                        {tx.customer?.pincode ? ` – ${tx.customer.pincode}` : ''}
-                      </td>
-
-                      <td style={{ fontSize: '0.82rem' }}>
-                        <Badge status="PAID">
-                          {tx.category === 'pooja_box' ? 'Pooja Box' : tx.category === 'books' ? 'Books' : 'Yaagam'}
-                        </Badge>
-                        <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: 4 }}>
-                          Qty: {tx.quantity}
-                          {tx.sankalpamCount > 0 ? ` · ${tx.sankalpamCount} Sankalpam` : ''}
-                        </div>
-                      </td>
-
-                      <td style={{ fontSize: '0.82rem' }}>
-                        <span style={{ textTransform: 'uppercase', fontWeight: 600 }}>{tx.method}</span>
-                        {tx.vpa && <div style={{ fontSize: '0.74rem', color: '#64748B' }}>{tx.vpa}</div>}
-                      </td>
-
-                      <td style={{ fontWeight: 700, color: '#16A34A', whiteSpace: 'nowrap' }}>
-                        ₹{Number(tx.amountInRupees || 0).toLocaleString('en-IN')}
-                      </td>
-
-                      <td>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          {waDigits.length >= 10 && (
-                            <Button
-                              variant="primary"
-                              onClick={() => handleSendWhatsAppRecovery([tx], 'msg91')}
-                              disabled={waSending}
-                              style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
-                            >
-                              <MessageCircle size={13} /> Send to WhatsApp
-                            </Button>
-                          )}
-                          <Button
-                            variant="alt"
-                            onClick={() => openRecoveryModal(tx)}
-                            style={{ padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
-                          >
-                            <PlusCircle size={13} /> Complete & Add Order
-                          </Button>
-                        </div>
-                        {tx.outreach?.lastSentAt && (
-                          <div style={{ fontSize: '0.72rem', color: '#0369A1', fontWeight: 600, marginTop: 4 }}>
-                            WA Sent ({tx.outreach.sendCount}×) · {new Date(tx.outreach.lastSentAt).toLocaleDateString('en-IN')}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setViewTab(tab.key)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 999,
+                        border: active ? `1.5px solid ${activeBg}` : '1px solid #CBD5E1',
+                        background: active ? activeBg : '#fff',
+                        color: active ? '#fff' : (tab.accent || '#334155'),
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {tab.label}
+                    </button>
                   );
-                })
+                })}
+              </div>
+
+              {viewTab === 'filled_by_customer' ? (
+                <>
+                  <div style={{ marginBottom: 12 }}>
+                    <h3 style={{ margin: 0 }}>Address Filled by Customer ({filledOrders.length})</h3>
+                    <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                      Razorpay recovery transactions where the customer submitted their full address via WhatsApp link and the order is now saved in MongoDB.
+                    </span>
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Captured / Filled Date</th>
+                          <th>Razorpay ID / Order #</th>
+                          <th>Customer &amp; Contact</th>
+                          <th>Filled Delivery Address</th>
+                          <th>Category / Sankalpam</th>
+                          <th>Paid (INR)</th>
+                          <th>Order</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {loading ? (
+                          <tr>
+                            <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
+                              Loading customer-filled orders...
+                            </td>
+                          </tr>
+                        ) : filledOrders.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
+                              No Razorpay recovery addresses have been submitted by customers yet in this date/category filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          filledOrders.map((ord) => (
+                            <tr key={ord._id}>
+                              <td style={{ whiteSpace: 'nowrap', fontSize: '0.82rem' }}>
+                                <div>{new Date(ord.capturedAt).toLocaleDateString('en-IN')}</div>
+                                <span style={{ fontSize: '0.73rem', color: '#0369A1', fontWeight: 600 }}>
+                                  Filled: {new Date(ord.completedAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 700, color: '#1E293B' }}>
+                                  {ord.razorpayPaymentId}
+                                </div>
+                                <Link to={`/admin/orders/${ord._id}`} style={{ fontSize: '0.8rem', color: '#4A0F1B', fontWeight: 700, fontFamily: 'monospace' }}>
+                                  {ord.orderNumber}
+                                </Link>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600, color: '#1E293B' }}>{ord.customer?.name}</div>
+                                <div style={{ fontSize: '0.78rem', color: '#0369A1', fontWeight: 600 }}>{ord.customer?.phone}</div>
+                                {ord.customer?.email && <div style={{ fontSize: '0.73rem', color: '#64748B' }}>{ord.customer.email}</div>}
+                              </td>
+                              <td style={{ maxWidth: 280, fontSize: '0.82rem' }}>
+                                <div style={{ color: '#166534', fontWeight: 600 }}>{ord.customer?.address}</div>
+                                <div style={{ color: '#475569', fontSize: '0.76rem', marginTop: 2 }}>
+                                  {[ord.customer?.city, ord.customer?.state].filter(Boolean).join(', ')} - {ord.customer?.pincode}
+                                </div>
+                              </td>
+                              <td style={{ fontSize: '0.8rem' }}>
+                                <Badge status="PAID">
+                                  {ord.category === 'pooja_box' ? 'Pooja Box' : ord.category === 'books' ? 'Books' : 'Yaagam'}
+                                </Badge>
+                                {Array.isArray(ord.sankalpamDetails) && ord.sankalpamDetails.length > 0 && (
+                                  <div style={{ fontSize: '0.74rem', color: '#92400E', marginTop: 4 }}>
+                                    {ord.sankalpamDetails.map((s) => `${s.name}${s.natchathiram ? ` (${s.natchathiram})` : ''}`).join(', ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ fontWeight: 700, color: '#16A34A', whiteSpace: 'nowrap' }}>
+                                ₹{Number(ord.amountInRupees || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#16A34A', fontWeight: 700, fontSize: '0.76rem', marginBottom: 4 }}>
+                                  <CheckCircle2 size={14} /> Filled by Customer
+                                </span>
+                                <div>
+                                  <Link to={`/admin/orders/${ord._id}`} style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0369A1', textDecoration: 'underline' }}>
+                                    View Order →
+                                  </Link>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <h3 style={{ margin: 0 }}>Missing Razorpay Transactions ({visibleMissing.length})</h3>
+                      <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                        Only unrecorded captured payments are listed · WhatsApp Sent: {summary.waSentCount || 0} · Filled by Customer: {filledOrders.length}
+                      </span>
+                    </div>
+                    {visibleMissing.length > 0 && (
+                      <Button
+                        variant="primary"
+                        onClick={() => {
+                          const chosen = selectedTxIds.length > 0
+                            ? visibleMissing.filter((m) => selectedTxIds.includes(m.razorpayPaymentId))
+                            : visibleMissing;
+                          handleSendWhatsAppRecovery(chosen, 'msg91');
+                        }}
+                        loading={waSending}
+                        style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 12px', fontSize: '0.82rem' }}
+                      >
+                        <MessageCircle size={14} /> Send Bulk WhatsApp ({selectedTxIds.length > 0 ? selectedTxIds.length : visibleMissing.length})
+                      </Button>
+                    )}
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 32 }}>
+                            <input
+                              type="checkbox"
+                              checked={visibleMissing.length > 0 && visibleMissing.every((m) => selectedTxIds.includes(m.razorpayPaymentId))}
+                              onChange={() => {
+                                const allVisibleSelected = visibleMissing.length > 0 && visibleMissing.every((m) => selectedTxIds.includes(m.razorpayPaymentId));
+                                setSelectedTxIds(allVisibleSelected ? [] : visibleMissing.map((t) => t.razorpayPaymentId));
+                              }}
+                              aria-label="Select all visible missing payments"
+                            />
+                          </th>
+                          <th>Captured Date</th>
+                          <th>Razorpay ID / Order #</th>
+                          <th>Customer &amp; Contact</th>
+                          <th>Location (from Notes)</th>
+                          <th>Category / Qty</th>
+                          <th>Method</th>
+                          <th>Paid (INR)</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {loading ? (
+                          <tr>
+                            <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#64748B' }}>
+                              Comparing Razorpay captured payments against database...
+                            </td>
+                          </tr>
+                        ) : visibleMissing.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: '#16A34A', fontWeight: 600 }}>
+                              No missing Razorpay transactions in this tab!
+                            </td>
+                          </tr>
+                        ) : (
+                          visibleMissing.map((tx) => {
+                            const cleanDigits = String(tx.customer?.phone || '').replace(/\D/g, '');
+                            const waDigits = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+                            return (
+                              <tr key={tx.razorpayPaymentId}>
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedTxIds.includes(tx.razorpayPaymentId)}
+                                    onChange={() => toggleSelectTx(tx.razorpayPaymentId)}
+                                    aria-label={`Select ${tx.razorpayPaymentId}`}
+                                  />
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap', fontSize: '0.84rem' }}>
+                                  <div>{new Date(tx.capturedAt).toLocaleDateString('en-IN')}</div>
+                                  <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                                    {new Date(tx.capturedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                </td>
+
+                                <td>
+                                  <div style={{ fontFamily: 'monospace', fontSize: '0.82rem', fontWeight: 700, color: '#1E293B' }}>
+                                    {tx.razorpayPaymentId}
+                                  </div>
+                                  <div style={{ fontSize: '0.78rem', color: '#4A0F1B', fontWeight: 600 }}>
+                                    {tx.orderNumber || 'No SSK Order #'}
+                                  </div>
+                                </td>
+
+                                <td>
+                                  <div style={{ fontWeight: 600, color: '#1E293B' }}>
+                                    {tx.customer?.name || 'Name not in notes'}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3, flexWrap: 'wrap' }}>
+                                    {tx.customer?.phone && (
+                                      <a
+                                        href={`tel:${tx.customer.phone}`}
+                                        style={{ fontSize: '0.8rem', color: '#0369A1', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                      >
+                                        <Phone size={12} /> {tx.customer.phone}
+                                      </a>
+                                    )}
+                                    {waDigits.length >= 10 && (
+                                      <a
+                                        href={`https://wa.me/${waDigits}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{ fontSize: '0.75rem', color: '#15803D', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                      >
+                                        <MessageCircle size={12} /> WhatsApp
+                                      </a>
+                                    )}
+                                  </div>
+                                  {tx.customer?.email && (
+                                    <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{tx.customer.email}</div>
+                                  )}
+                                </td>
+
+                                <td style={{ fontSize: '0.82rem', color: '#475569' }}>
+                                  {[tx.customer?.city, tx.customer?.state].filter(Boolean).join(', ') || '—'}
+                                  {tx.customer?.pincode ? ` – ${tx.customer.pincode}` : ''}
+                                </td>
+
+                                <td style={{ fontSize: '0.82rem' }}>
+                                  <Badge status="PAID">
+                                    {tx.category === 'pooja_box' ? 'Pooja Box' : tx.category === 'books' ? 'Books' : 'Yaagam'}
+                                  </Badge>
+                                  <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: 4 }}>
+                                    Qty: {tx.quantity}
+                                    {tx.sankalpamCount > 0 ? ` · ${tx.sankalpamCount} Sankalpam` : ''}
+                                  </div>
+                                </td>
+
+                                <td style={{ fontSize: '0.82rem' }}>
+                                  <span style={{ textTransform: 'uppercase', fontWeight: 600 }}>{tx.method}</span>
+                                  {tx.vpa && <div style={{ fontSize: '0.74rem', color: '#64748B' }}>{tx.vpa}</div>}
+                                </td>
+
+                                <td style={{ fontWeight: 700, color: '#16A34A', whiteSpace: 'nowrap' }}>
+                                  ₹{Number(tx.amountInRupees || 0).toLocaleString('en-IN')}
+                                </td>
+
+                                <td>
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                    {waDigits.length >= 10 && (
+                                      <Button
+                                        variant="primary"
+                                        onClick={() => handleSendWhatsAppRecovery([tx], 'msg91')}
+                                        disabled={waSending}
+                                        style={{ background: '#15803D', borderColor: '#15803D', padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                                      >
+                                        <MessageCircle size={13} /> Send to WhatsApp
+                                      </Button>
+                                    )}
+                                    <Button
+                                      variant="alt"
+                                      onClick={() => openRecoveryModal(tx)}
+                                      style={{ padding: '7px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                                    >
+                                      <PlusCircle size={13} /> Complete &amp; Add Order
+                                    </Button>
+                                  </div>
+                                  {tx.outreach?.lastSentAt && (
+                                    <div style={{ fontSize: '0.72rem', color: '#0369A1', fontWeight: 600, marginTop: 4 }}>
+                                      WA Sent ({tx.outreach.sendCount}×) · {new Date(tx.outreach.lastSentAt).toLocaleDateString('en-IN')}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
-            </tbody>
-          </table>
-        </div>
+            </>
+          );
+        })()}
       </div>
 
       {/* COMPLETE & ADD ORDER MODAL */}
